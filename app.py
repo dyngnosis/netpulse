@@ -568,8 +568,6 @@ def diag_dns():
     if not host:
         return jsonify({"error": "Host not found"}), 404
 
-    # Validate that the caller supplied a standard DNS record type name.
-    # Record types are uppercase alphabetic strings (A, AAAA, MX, TXT …).
     if not re.match(r"[A-Z]+", record_type):
         return jsonify({"error": "Invalid record type"}), 400
 
