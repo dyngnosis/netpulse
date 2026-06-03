@@ -1,0 +1,18 @@
+services:
+  netpulse:
+    build: .
+    ports:
+      - "8080:8080"
+    volumes:
+      - netpulse_data:/data
+    environment:
+      SECRET_KEY: "change-me-before-deploying"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8080/login"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  netpulse_data:

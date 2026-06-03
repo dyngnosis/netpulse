@@ -1,0 +1,51 @@
+body {
+  background: #f8f9fa;
+}
+
+.navbar-brand {
+  font-size: 1.1rem;
+  letter-spacing: .02em;
+}
+
+.table th {
+  font-weight: 600;
+  font-size: .8rem;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.btn-xs {
+  padding: .15rem .4rem;
+  font-size: .75rem;
+  border-radius: .2rem;
+}
+
+code {
+  font-size: .85em;
+  color: #6f42c1;
+}
+
+pre {
+  font-size: .8rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.card {
+  border: 1px solid rgba(0,0,0,.08);
+}
+
+.card-header {
+  font-weight: 600;
+  font-size: .9rem;
+  background: rgba(0,0,0,.02);
+}
+
+.sticky-top {
+  top: 0;
+  z-index: 1;
+}
+
+.font-monospace {
+  font-family: SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}

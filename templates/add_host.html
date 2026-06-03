@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}{% if editing %}Edit Host{% else %}Add Host{% endif %} – Netpulse{% endblock %}
+{% block content %}
+
+<div class="row justify-content-center">
+  <div class="col-md-8 col-lg-6">
+    <div class="card shadow-sm">
+      <div class="card-header">
+        <i class="bi bi-hdd-network"></i>
+        {% if editing %}Edit Host{% else %}Add Host{% endif %}
+      </div>
+      <div class="card-body">
+        <form method="post">
+          <div class="mb-3">
+            <label class="form-label">Hostname / IP <span class="text-danger">*</span></label>
+            <input type="text" name="hostname" class="form-control font-monospace"
+                   value="{{ host.hostname if host else '' }}"
+                   {% if editing %}readonly{% endif %} required
+                   placeholder="e.g. example.com or 192.168.1.1">
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Display Name <span class="text-danger">*</span></label>
+            <input type="text" name="display_name" class="form-control"
+                   value="{{ host.display_name if host else '' }}" required
+                   placeholder="e.g. Production Web Server">
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Description</label>
+            <textarea name="description" class="form-control" rows="2"
+                      placeholder="Optional notes">{{ host.description if host else '' }}</textarea>
+          </div>
+          <div class="row g-3">
+            <div class="col-sm-4">
+              <label class="form-label">Check Type</label>
+              <select name="check_type" class="form-select" id="checkType">
+                {% for t in ['http','tcp','icmp'] %}
+                <option value="{{ t }}" {% if host and host.check_type == t %}selected{% endif %}>
+                  {{ t | upper }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-sm-4">
+              <label class="form-label">Port</label>
+              <input type="number" name="port" class="form-control"
+                     value="{{ host.port if host else 80 }}" min="1" max="65535">
+            </div>
+            <div class="col-sm-4">
+              <label class="form-label">Timeout (s)</label>
+              <input type="number" name="timeout" class="form-control"
+                     value="{{ host.timeout if host else 10 }}" min="1" max="60">
+            </div>
+          </div>
+          <div class="row g-3 mt-1">
+            <div class="col-sm-6">
+              <label class="form-label">Check Interval (s)</label>
+              <input type="number" name="check_interval" class="form-control"
+                     value="{{ host.check_interval if host else 60 }}" min="10" max="3600">
+            </div>
+            <div class="col-sm-6">
+              <label class="form-label">Tags</label>
+              <input type="text" name="tags" class="form-control"
+                     value="{{ host.tags if host else '' }}"
+                     placeholder="prod,web,critical">
+              <div class="form-text">Comma-separated</div>
+            </div>
+          </div>
+          {% if editing %}
+          <div class="form-check mt-3">
+            <input class="form-check-input" type="checkbox" name="is_active" id="isActive"
+                   {% if host.is_active %}checked{% endif %}>
+            <label class="form-check-label" for="isActive">Active (monitoring enabled)</label>
+          </div>
+          {% endif %}
+          <div class="d-flex gap-2 mt-4">
+            <button type="submit" class="btn btn-primary">
+              {% if editing %}Save Changes{% else %}Add Host{% endif %}
+            </button>
+            <a href="{% if editing %}/hosts/{{ host.id }}{% else %}/hosts{% endif %}"
+               class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
