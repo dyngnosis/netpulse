@@ -72,3 +72,14 @@ CREATE INDEX IF NOT EXISTS idx_check_results_host_id ON check_results(host_id);
 CREATE INDEX IF NOT EXISTS idx_check_results_checked_at ON check_results(checked_at);
 CREATE INDEX IF NOT EXISTS idx_alert_events_host_id ON alert_events(host_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at);
+
+CREATE TABLE IF NOT EXISTS annotations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    user_id INTEGER REFERENCES users(id),
+    text TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    color TEXT DEFAULT '#ff6384',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_annotations_host_id ON annotations(host_id);
