@@ -717,23 +717,44 @@ def alerts():
     return render_template("alerts.html", rules=rules, events=events, hosts_all=hosts_all)
 
 
+_TEMPLATE_FORBIDDEN = re.compile(r"\{%-?[\s]*(?:for|if|block|macro|import|include|extends|set)\b")
+
+
 @app.route("/alerts/add", methods=["POST"])
 @login_required
 def add_alert():
-    host_id    = request.form.get("host_id", type=int)
-    rule_type  = request.form.get("rule_type", "")
-    threshold  = request.form.get("threshold", 3, type=int)
-    notify_url = request.form.get("notify_url", "").strip()
+    host_id           = request.form.get("host_id", type=int)
+    rule_type         = request.form.get("rule_type", "")
+    threshold         = request.form.get("threshold", 3, type=int)
+    notify_url        = request.form.get("notify_url", "").strip()
+    webhook_template  = request.form.get("webhook_template", "").strip() or None
 
     if not host_id or rule_type not in ("consecutive_failures", "latency_threshold"):
         flash("Invalid alert parameters.", "danger")
         return redirect(url_for("alerts"))
 
+    if webhook_template:
+        if len(webhook_template) > 2000:
+            flash("Webhook template must be under 2000 characters.", "danger")
+            return redirect(url_for("alerts"))
+        if _TEMPLATE_FORBIDDEN.search(webhook_template):
+            flash("Webhook template may not contain control-flow tags.", "danger")
+            return redirect(url_for("alerts"))
+        try:
+            json.loads(webhook_template.replace("{{host}}", '"x"')
+                                       .replace("{{status}}", '"x"')
+                                       .replace("{{latency}}", "0")
+                                       .replace("{{timestamp}}", '"x"')
+                                       .replace("{{alert_type}}", '"x"'))
+        except (ValueError, json.JSONDecodeError):
+            flash("Webhook template must produce valid JSON after variable substitution.", "danger")
+            return redirect(url_for("alerts"))
+
     db = get_db()
     db.execute(
-        "INSERT INTO alert_rules (host_id, rule_type, threshold, notify_type, notify_url) "
-        "VALUES (?, ?, ?, ?, ?)",
-        (host_id, rule_type, threshold, "webhook" if notify_url else "log", notify_url),
+        "INSERT INTO alert_rules (host_id, rule_type, threshold, notify_type, notify_url, webhook_template) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (host_id, rule_type, threshold, "webhook" if notify_url else "log", notify_url, webhook_template),
     )
     db.commit()
     flash("Alert rule created.", "success")
