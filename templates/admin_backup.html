@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Backup & Restore – Netpulse{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0"><i class="bi bi-database-down"></i> Database Backup &amp; Restore</h4>
+</div>
+
+<div class="row g-4">
+  <!-- Backup download -->
+  <div class="col-md-6">
+    <div class="card shadow-sm">
+      <div class="card-header">Backup</div>
+      <div class="card-body">
+        <p class="text-muted small mb-2">
+          Download a snapshot of the current database.
+          Database size: <strong>{{ (db_size / 1024) | round(1) }} KB</strong>.
+        </p>
+        {% if last_bak %}
+        <p class="text-muted small">Last backup downloaded: {{ last_bak }}</p>
+        {% endif %}
+        <a href="/admin/backup/download" class="btn btn-primary">
+          <i class="bi bi-download"></i> Download Backup (.db)
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Restore -->
+  <div class="col-md-6">
+    <div class="card shadow-sm border-warning">
+      <div class="card-header bg-warning-subtle">
+        <i class="bi bi-exclamation-triangle-fill text-warning"></i> Restore
+      </div>
+      <div class="card-body">
+        <p class="text-muted small mb-3">
+          Restoring will <strong>replace the entire database</strong> with the uploaded file.
+          All current data will be lost. This action cannot be undone.
+        </p>
+        <form method="post" action="/admin/backup/restore" enctype="multipart/form-data">
+          <div class="mb-3">
+            <label class="form-label">Backup File (.db)</label>
+            <input type="file" name="backup_file" class="form-control" accept=".db" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">
+              Type <code>CONFIRM</code> to proceed
+            </label>
+            <input type="text" name="confirm_word" class="form-control"
+                   placeholder="CONFIRM" autocomplete="off" required>
+          </div>
+          <button type="submit" class="btn btn-danger">
+            <i class="bi bi-arrow-counterclockwise"></i> Restore Database
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}

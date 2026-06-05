@@ -23,6 +23,9 @@ POST /settings/password       change password
 POST /settings/token          regenerate API token
 GET  /admin/users             user list (admin)
 GET  /admin/audit             audit log (admin)
+GET  /admin/backup            backup management page (admin)
+GET  /admin/backup/download   download current DB as .db file
+POST /admin/backup/restore    restore DB from uploaded .db file
 
 API
 ---
@@ -845,6 +848,83 @@ def regenerate_token():
 # ---------------------------------------------------------------------------
 # Admin
 # ---------------------------------------------------------------------------
+
+
+@app.route("/admin/backup")
+@login_required
+def admin_backup():
+    if g.current_user["role"] != "admin":
+        abort(403)
+    db_path  = Path(DATABASE)
+    db_size  = db_path.stat().st_size if db_path.exists() else 0
+    last_bak = None
+    bak_path = Path("/tmp/netpulse_last_backup.db")
+    if bak_path.exists():
+        import datetime as dt
+        last_bak = dt.datetime.fromtimestamp(bak_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+    return render_template("admin_backup.html", db_size=db_size, last_bak=last_bak)
+
+
+@app.route("/admin/backup/download")
+@login_required
+def admin_backup_download():
+    if g.current_user["role"] != "admin":
+        abort(403)
+    if not Path(DATABASE).exists():
+        abort(404)
+    import datetime as dt
+    ts = dt.datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    bak_path = f"/tmp/netpulse_last_backup.db"
+    src = sqlite3.connect(DATABASE)
+    dst = sqlite3.connect(bak_path)
+    src.backup(dst)
+    dst.close()
+    src.close()
+    _audit("admin.backup_download")
+    return send_file(
+        bak_path,
+        mimetype="application/octet-stream",
+        as_attachment=True,
+        download_name=f"netpulse_backup_{ts}.db",
+    )
+
+
+@app.route("/admin/backup/restore", methods=["POST"])
+@login_required
+def admin_backup_restore():
+    if g.current_user["role"] != "admin":
+        abort(403)
+
+    confirm_word = request.form.get("confirm_word", "").strip()
+    if confirm_word != "CONFIRM":
+        flash("You must type CONFIRM to proceed with restore.", "danger")
+        return redirect(url_for("admin_backup"))
+
+    backup_file = request.files.get("backup_file")
+    if not backup_file or not backup_file.filename:
+        flash("No file selected.", "danger")
+        return redirect(url_for("admin_backup"))
+
+    if not backup_file.filename.endswith(".db"):
+        flash("Backup file must be a .db file.", "danger")
+        return redirect(url_for("admin_backup"))
+
+    tmp_path = os.path.join("/tmp", backup_file.filename)
+    backup_file.save(tmp_path)
+
+    try:
+        src = sqlite3.connect(tmp_path)
+        dst = sqlite3.connect(DATABASE)
+        src.backup(dst)
+        dst.close()
+        src.close()
+    except Exception as exc:
+        flash(f"Restore failed: {exc}", "danger")
+        return redirect(url_for("admin_backup"))
+
+    _audit("admin.backup_restore", details={"filename": backup_file.filename})
+    flash("Database restored successfully. Please restart the application.", "success")
+    return redirect(url_for("admin_backup"))
 
 
 @app.route("/admin/users")
