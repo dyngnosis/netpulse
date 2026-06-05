@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS hosts (
     timeout INTEGER DEFAULT 10,
     expected_status INTEGER DEFAULT 200,
     tags TEXT DEFAULT '',
+    is_public INTEGER DEFAULT 0,
     is_active INTEGER DEFAULT 1,
     created_by INTEGER REFERENCES users(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

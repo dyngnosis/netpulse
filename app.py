@@ -427,6 +427,7 @@ def edit_host(host_id: int):
         check_type   = request.form.get("check_type", host["check_type"])
         tags         = request.form.get("tags", "").strip()
         is_active    = 1 if request.form.get("is_active") else 0
+        is_public    = 1 if request.form.get("is_public") else 0
 
         if check_type not in ("http", "tcp", "icmp"):
             check_type = host["check_type"]
@@ -441,10 +442,10 @@ def edit_host(host_id: int):
 
         db.execute(
             "UPDATE hosts SET display_name=?, description=?, check_type=?, port=?, "
-            "check_interval=?, timeout=?, tags=?, is_active=?, updated_at=CURRENT_TIMESTAMP "
-            "WHERE id=?",
+            "check_interval=?, timeout=?, tags=?, is_active=?, is_public=?, "
+            "updated_at=CURRENT_TIMESTAMP WHERE id=?",
             (display_name, description, check_type, port, check_interval,
-             timeout, tags, is_active, host_id),
+             timeout, tags, is_active, is_public, host_id),
         )
         db.commit()
         _audit("host.update", "host", host_id, {"display_name": display_name})
@@ -867,6 +868,66 @@ def admin_audit():
         "ORDER BY al.created_at DESC LIMIT 500"
     ).fetchall()
     return render_template("admin_audit.html", logs=logs)
+
+
+@app.route("/status")
+def public_status():
+    db = get_db()
+    hosts = db.execute(
+        """
+        SELECT h.id, h.hostname, h.display_name, h.tags,
+               cr.status AS last_status, cr.latency_ms AS last_latency,
+               cr.checked_at AS last_check
+        FROM hosts h
+        LEFT JOIN check_results cr
+               ON cr.id = (SELECT id FROM check_results
+                           WHERE host_id = h.id
+                           ORDER BY checked_at DESC LIMIT 1)
+        WHERE h.is_public = 1 AND h.is_active = 1
+        ORDER BY h.display_name
+        """
+    ).fetchall()
+    return render_template("status.html", hosts=hosts)
+
+
+@app.route("/status.json")
+def public_status_json():
+    db = get_db()
+    tag = request.args.get("tag", "").strip()
+
+    if tag:
+        rows = db.execute(
+            """
+            SELECT h.id, h.hostname, h.display_name, h.tags,
+                   cr.status AS last_status, cr.latency_ms AS last_latency,
+                   cr.checked_at AS last_check, cr.error_message AS last_error
+            FROM hosts h
+            LEFT JOIN check_results cr
+                   ON cr.id = (SELECT id FROM check_results
+                               WHERE host_id = h.id
+                               ORDER BY checked_at DESC LIMIT 1)
+            WHERE h.is_active = 1 AND instr(h.tags, ?) > 0
+            ORDER BY h.display_name
+            """,
+            (tag,),
+        ).fetchall()
+    else:
+        rows = db.execute(
+            """
+            SELECT h.id, h.hostname, h.display_name, h.tags,
+                   cr.status AS last_status, cr.latency_ms AS last_latency,
+                   cr.checked_at AS last_check, cr.error_message AS last_error
+            FROM hosts h
+            LEFT JOIN check_results cr
+                   ON cr.id = (SELECT id FROM check_results
+                               WHERE host_id = h.id
+                               ORDER BY checked_at DESC LIMIT 1)
+            WHERE h.is_public = 1 AND h.is_active = 1
+            ORDER BY h.display_name
+            """
+        ).fetchall()
+
+    return jsonify([dict(r) for r in rows])
 
 
 @app.route("/admin/users/<int:uid>/delete", methods=["POST"])
