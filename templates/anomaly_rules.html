@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Anomaly Rules – Netpulse{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0"><i class="bi bi-graph-up-arrow"></i> Anomaly Rules</h4>
+  <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addRuleModal">
+    <i class="bi bi-plus-lg"></i> New Rule
+  </button>
+</div>
+
+<div class="card shadow-sm">
+  <div class="card-header d-flex justify-content-between align-items-center">
+    <span>Configured rules</span>
+    <span class="text-muted small">Expressions are evaluated against <code>latency</code>, <code>loss</code>, and <code>rtt</code> after each check.</span>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover table-sm mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Scope</th>
+          <th>Expression</th>
+          <th>Channel</th>
+          <th>Status</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rules %}
+        <tr class="{% if not r.enabled %}text-muted{% endif %}">
+          <td>
+            {% if r.host_id %}
+              <a href="/hosts/{{ r.host_id }}" class="text-decoration-none">{{ r.host_name }}</a>
+            {% else %}
+              <span class="badge bg-secondary">global</span>
+            {% endif %}
+          </td>
+          <td><code>{{ r.expression }}</code></td>
+          <td><span class="badge bg-info text-dark">{{ r.alert_channel }}</span></td>
+          <td>
+            <form method="post" action="/anomaly-rule/{{ r.id }}/toggle" class="d-inline">
+              <button type="submit" class="btn btn-xs {% if r.enabled %}btn-success{% else %}btn-outline-secondary{% endif %}">
+                {{ 'enabled' if r.enabled else 'disabled' }}
+              </button>
+            </form>
+          </td>
+          <td>
+            <form method="post" action="/anomaly-rule/{{ r.id }}">
+              <button class="btn btn-xs btn-outline-danger"
+                      onclick="return confirm('Delete this rule?')">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="text-center text-muted py-4">
+            No anomaly rules defined. Click <strong>New Rule</strong> to get started.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card shadow-sm mt-4">
+  <div class="card-header">Expression syntax</div>
+  <div class="card-body small">
+    <p class="mb-2">Use Python comparison operators on the following variables:</p>
+    <ul class="mb-2">
+      <li><code>latency</code> — round-trip latency in milliseconds</li>
+      <li><code>loss</code> — packet loss percentage (0–100)</li>
+      <li><code>rtt</code> — RTT in milliseconds (alias for latency on TCP/HTTP checks)</li>
+    </ul>
+    <p class="mb-1"><strong>Examples</strong></p>
+    <ul class="mb-0">
+      <li><code>latency > 500</code></li>
+      <li><code>loss > 5 and rtt > 200</code></li>
+      <li><code>latency > 1000 or loss > 20</code></li>
+    </ul>
+  </div>
+</div>
+
+<!-- Add rule modal -->
+<div class="modal fade" id="addRuleModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="post" action="/anomaly-rule">
+        <div class="modal-header">
+          <h5 class="modal-title">New Anomaly Rule</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3">
+            <label class="form-label">Host scope</label>
+            <select name="host_id" class="form-select">
+              <option value="">— Global (all hosts) —</option>
+              {% for h in hosts_all %}
+              <option value="{{ h.id }}">{{ h.display_name }}</option>
+              {% endfor %}
+            </select>
+            <div class="form-text">Leave blank to apply this rule to every monitored host.</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Expression</label>
+            <input type="text" name="expression" class="form-control font-monospace"
+                   placeholder="latency > 500 and loss > 5" required>
+            <div class="form-text">Available variables: <code>latency</code>, <code>loss</code>, <code>rtt</code></div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Alert channel</label>
+            <input type="text" name="alert_channel" class="form-control"
+                   value="log" placeholder="log or a webhook URL">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Create</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+{% endblock %}

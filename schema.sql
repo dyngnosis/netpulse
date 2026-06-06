@@ -68,7 +68,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS anomaly_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id INTEGER REFERENCES hosts(id) ON DELETE CASCADE,
+    expression TEXT NOT NULL,
+    alert_channel TEXT NOT NULL DEFAULT 'log',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER REFERENCES users(id),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS idx_check_results_host_id ON check_results(host_id);
 CREATE INDEX IF NOT EXISTS idx_check_results_checked_at ON check_results(checked_at);
 CREATE INDEX IF NOT EXISTS idx_alert_events_host_id ON alert_events(host_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_anomaly_rules_host_id ON anomaly_rules(host_id);
