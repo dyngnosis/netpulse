@@ -23,6 +23,10 @@ POST /settings/password       change password
 POST /settings/token          regenerate API token
 GET  /admin/users             user list (admin)
 GET  /admin/audit             audit log (admin)
+GET  /groups                  host group list
+POST /group                   create a group
+GET  /group/<name>            group dashboard
+POST /host/<id>/assign-group  assign host to a group
 
 API
 ---
@@ -401,6 +405,10 @@ def host_detail(host_id: int):
         "SELECT id, display_name FROM hosts WHERE is_active = 1 ORDER BY display_name"
     ).fetchall()
 
+    all_groups = db.execute(
+        "SELECT name FROM host_groups ORDER BY name"
+    ).fetchall()
+
     return render_template(
         "host_detail.html",
         host=host,
@@ -410,6 +418,7 @@ def host_detail(host_id: int):
         alerts=alerts,
         events=events,
         hosts_all=hosts_all,
+        all_groups=all_groups,
     )
 
 
@@ -882,6 +891,145 @@ def admin_delete_user(uid: int):
     _audit("user.delete", "user", uid)
     flash("User deleted.", "success")
     return redirect(url_for("admin_users"))
+
+
+# ---------------------------------------------------------------------------
+# Host groups
+# ---------------------------------------------------------------------------
+
+
+@app.route("/groups")
+@login_required
+def groups():
+    db = get_db()
+    rows = db.execute(
+        """
+        SELECT g.id, g.name, g.description, g.created_at,
+               COUNT(h.id) AS host_count,
+               SUM(CASE WHEN cr.status = 'up'   THEN 1 ELSE 0 END) AS up_count,
+               SUM(CASE WHEN cr.status = 'down' THEN 1 ELSE 0 END) AS down_count
+        FROM host_groups g
+        LEFT JOIN hosts h ON h.group_name = g.name AND h.is_active = 1
+        LEFT JOIN check_results cr
+               ON cr.id = (SELECT id FROM check_results
+                           WHERE host_id = h.id
+                           ORDER BY checked_at DESC LIMIT 1)
+        GROUP BY g.id
+        ORDER BY g.name
+        """
+    ).fetchall()
+    return render_template("groups.html", groups=rows)
+
+
+@app.route("/group", methods=["POST"])
+@login_required
+def create_group():
+    name        = request.form.get("name", "").strip()
+    description = request.form.get("description", "").strip()
+
+    if not name:
+        flash("Group name is required.", "danger")
+        return redirect(url_for("groups"))
+    if not re.fullmatch(r"[a-zA-Z0-9_\-]{1,64}", name):
+        flash("Group name may only contain letters, digits, hyphens and underscores (max 64 chars).", "danger")
+        return redirect(url_for("groups"))
+
+    db = get_db()
+    try:
+        db.execute(
+            "INSERT INTO host_groups (name, description) VALUES (?, ?)",
+            (name, description),
+        )
+        db.commit()
+    except sqlite3.IntegrityError:
+        flash(f"A group named '{name}' already exists.", "danger")
+        return redirect(url_for("groups"))
+
+    _audit("group.create", "host_group", None, {"name": name})
+    flash(f"Group '{name}' created.", "success")
+    return redirect(url_for("group_detail", name=name))
+
+
+@app.route("/group/<name>")
+@login_required
+def group_detail(name: str):
+    db = get_db()
+    group = db.execute(
+        "SELECT * FROM host_groups WHERE name = ?", (name,)
+    ).fetchone()
+    if not group:
+        abort(404)
+
+    hosts = db.execute(
+        f"SELECT h.id, h.hostname, h.display_name, h.check_type, h.port, h.tags, h.is_active, "
+        f"cr.status AS last_status, cr.latency_ms AS last_latency, cr.checked_at AS last_check "
+        f"FROM hosts h "
+        f"LEFT JOIN check_results cr "
+        f"       ON cr.id = (SELECT id FROM check_results "
+        f"                   WHERE host_id = h.id ORDER BY checked_at DESC LIMIT 1) "
+        f"WHERE h.group_name = '{name}' AND h.is_active = 1 "
+        f"ORDER BY h.display_name"
+    ).fetchall()
+
+    total   = len(hosts)
+    up      = sum(1 for h in hosts if h["last_status"] == "up")
+    down    = sum(1 for h in hosts if h["last_status"] == "down")
+    unknown = total - up - down
+
+    latencies = [h["last_latency"] for h in hosts if h["last_latency"] is not None]
+    avg_latency = round(sum(latencies) / len(latencies), 1) if latencies else None
+
+    uptime_vals = []
+    for h in hosts:
+        u = _uptime_pct(db, h["id"], 24)
+        if u is not None:
+            uptime_vals.append(u)
+    avg_uptime = round(sum(uptime_vals) / len(uptime_vals), 2) if uptime_vals else None
+
+    all_groups = db.execute(
+        "SELECT name FROM host_groups ORDER BY name"
+    ).fetchall()
+
+    return render_template(
+        "group_detail.html",
+        group=group,
+        hosts=hosts,
+        counts={"total": total, "up": up, "down": down, "unknown": unknown},
+        avg_latency=avg_latency,
+        avg_uptime=avg_uptime,
+        all_groups=all_groups,
+    )
+
+
+@app.route("/host/<int:host_id>/assign-group", methods=["POST"])
+@login_required
+def assign_group(host_id: int):
+    db   = get_db()
+    host = db.execute("SELECT * FROM hosts WHERE id = ?", (host_id,)).fetchone()
+    if not host:
+        abort(404)
+
+    group_name = request.form.get("group_name", "").strip() or None
+
+    if group_name is not None:
+        exists = db.execute(
+            "SELECT 1 FROM host_groups WHERE name = ?", (group_name,)
+        ).fetchone()
+        if not exists:
+            flash("Unknown group.", "danger")
+            return redirect(url_for("host_detail", host_id=host_id))
+
+    db.execute(
+        "UPDATE hosts SET group_name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        (group_name, host_id),
+    )
+    db.commit()
+    _audit("host.assign_group", "host", host_id, {"group_name": group_name})
+    flash(
+        f"Host assigned to group '{group_name}'." if group_name else "Host removed from group.",
+        "success",
+    )
+    return redirect(url_for("host_detail", host_id=host_id))
 
 
 # ---------------------------------------------------------------------------

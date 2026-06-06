@@ -9,6 +9,13 @@ CREATE TABLE IF NOT EXISTS users (
     last_login TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS host_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    description TEXT DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS hosts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     hostname TEXT NOT NULL,
@@ -20,6 +27,7 @@ CREATE TABLE IF NOT EXISTS hosts (
     timeout INTEGER DEFAULT 10,
     expected_status INTEGER DEFAULT 200,
     tags TEXT DEFAULT '',
+    group_name TEXT REFERENCES host_groups(name) ON UPDATE CASCADE ON DELETE SET NULL,
     is_active INTEGER DEFAULT 1,
     created_by INTEGER REFERENCES users(id),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -72,3 +80,4 @@ CREATE INDEX IF NOT EXISTS idx_check_results_host_id ON check_results(host_id);
 CREATE INDEX IF NOT EXISTS idx_check_results_checked_at ON check_results(checked_at);
 CREATE INDEX IF NOT EXISTS idx_alert_events_host_id ON alert_events(host_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_hosts_group_name ON hosts(group_name);

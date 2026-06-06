@@ -169,6 +169,35 @@
       </div>
     </div>
 
+    <!-- Group assignment -->
+    <div class="card shadow-sm mb-3">
+      <div class="card-header"><i class="bi bi-collection"></i> Group</div>
+      <div class="card-body">
+        {% if host.group_name %}
+          <p class="mb-2">
+            <a href="/group/{{ host.group_name }}" class="fw-semibold text-decoration-none">
+              {{ host.group_name }}
+            </a>
+          </p>
+        {% else %}
+          <p class="text-muted small mb-2">Not assigned to a group.</p>
+        {% endif %}
+        <form method="post" action="/host/{{ host.id }}/assign-group">
+          <div class="input-group input-group-sm">
+            <select name="group_name" class="form-select form-select-sm">
+              <option value="">— none —</option>
+              {% for g in all_groups %}
+              <option value="{{ g.name }}" {% if host.group_name == g.name %}selected{% endif %}>
+                {{ g.name }}
+              </option>
+              {% endfor %}
+            </select>
+            <button class="btn btn-outline-secondary" type="submit">Assign</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
     <!-- Alert rules -->
     <div class="card shadow-sm">
       <div class="card-header d-flex justify-content-between align-items-center">
