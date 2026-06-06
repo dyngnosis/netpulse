@@ -5,6 +5,8 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT,
     role TEXT NOT NULL DEFAULT 'viewer',
     api_token TEXT UNIQUE,
+    totp_secret TEXT,
+    totp_enabled INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     last_login TIMESTAMP
 );

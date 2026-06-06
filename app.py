@@ -8,6 +8,10 @@ POST /login
 GET  /logout
 GET  /register                new-user form (admin-only after first user)
 POST /register
+GET  /setup-2fa               generate TOTP secret + QR code
+POST /setup-2fa               activate 2FA after verifying first code
+GET  /verify-totp             TOTP verification form (mid-login)
+POST /verify-totp             validate code and complete login
 GET  /hosts                   host list
 GET  /hosts/add               add-host form
 POST /hosts/add
@@ -50,6 +54,8 @@ import threading
 from functools import wraps
 from io import BytesIO, StringIO
 from pathlib import Path
+
+import pyotp
 
 from flask import (
     Flask,
@@ -189,28 +195,104 @@ def _uptime_pct(db, host_id: int, hours: int) -> float | None:
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
+    next_url = request.args.get("next", "")
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
+        next_url = request.form.get("next", "")
         user = get_db().execute(
             "SELECT * FROM users WHERE username = ? AND password_hash = ?",
             (username, _hash(password)),
         ).fetchone()
         if user:
+            if user["totp_enabled"]:
+                session["totp_pending_user"] = user["id"]
+                verify_url = url_for("verify_totp")
+                if next_url:
+                    verify_url = f"{verify_url}?next={next_url}"
+                return redirect(verify_url)
             session["user_id"] = user["id"]
             get_db().execute(
                 "UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?", (user["id"],)
             )
             get_db().commit()
-            return redirect(url_for("dashboard"))
+            return redirect(next_url or url_for("dashboard"))
         flash("Invalid username or password.", "danger")
-    return render_template("login.html")
+    return render_template("login.html", next=next_url)
 
 
 @app.route("/logout")
 def logout():
     session.clear()
     return redirect(url_for("login"))
+
+
+@app.route("/setup-2fa", methods=["GET", "POST"])
+@login_required
+def setup_2fa():
+    db   = get_db()
+    user = db.execute("SELECT * FROM users WHERE id = ?", (g.current_user["id"],)).fetchone()
+
+    if request.method == "POST":
+        code   = request.form.get("code", "").strip()
+        secret = request.form.get("secret", "").strip()
+        if not secret:
+            flash("Setup session expired. Please start again.", "danger")
+            return redirect(url_for("setup_2fa"))
+
+        totp = pyotp.TOTP(secret)
+        if totp.verify(code):
+            db.execute(
+                "UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?",
+                (secret, g.current_user["id"]),
+            )
+            db.commit()
+            _audit("user.2fa_enabled", "user", g.current_user["id"])
+            flash("Two-factor authentication has been enabled.", "success")
+            return redirect(url_for("settings"))
+        flash("Invalid verification code. Please try again.", "danger")
+        provisioning_uri = pyotp.TOTP(secret).provisioning_uri(
+            name=user["username"], issuer_name="Netpulse"
+        )
+        return render_template("setup_2fa.html", secret=secret, otpauth_url=provisioning_uri)
+
+    secret          = pyotp.random_base32()
+    provisioning_uri = pyotp.TOTP(secret).provisioning_uri(
+        name=user["username"], issuer_name="Netpulse"
+    )
+    return render_template("setup_2fa.html", secret=secret, otpauth_url=provisioning_uri)
+
+
+@app.route("/verify-totp", methods=["GET", "POST"])
+def verify_totp():
+    pending_uid = session.get("totp_pending_user")
+    if not pending_uid:
+        return redirect(url_for("login"))
+
+    next_url = request.args.get("next", "")
+
+    if request.method == "POST":
+        code     = request.form.get("code", "").strip()
+        next_url = request.form.get("next", "")
+        db       = get_db()
+        user     = db.execute("SELECT * FROM users WHERE id = ?", (pending_uid,)).fetchone()
+        if not user or not user["totp_secret"]:
+            session.pop("totp_pending_user", None)
+            return redirect(url_for("login"))
+
+        totp = pyotp.TOTP(user["totp_secret"])
+        if totp.verify(code):
+            session.pop("totp_pending_user", None)
+            session["user_id"] = user["id"]
+            db.execute(
+                "UPDATE users SET last_login = CURRENT_TIMESTAMP WHERE id = ?", (user["id"],)
+            )
+            db.commit()
+            _audit("user.login", "user", user["id"])
+            return redirect(request.args.get("next") or "/")
+        flash("Invalid authentication code. Please try again.", "danger")
+
+    return render_template("verify_totp.html", next=next_url)
 
 
 @app.route("/register", methods=["GET", "POST"])
@@ -825,6 +907,20 @@ def change_password():
     )
     db.commit()
     flash("Password updated.", "success")
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings/2fa/disable", methods=["POST"])
+@login_required
+def disable_2fa():
+    db = get_db()
+    db.execute(
+        "UPDATE users SET totp_secret = NULL, totp_enabled = 0 WHERE id = ?",
+        (g.current_user["id"],),
+    )
+    db.commit()
+    _audit("user.2fa_disabled", "user", g.current_user["id"])
+    flash("Two-factor authentication has been disabled.", "success")
     return redirect(url_for("settings"))
 
 
