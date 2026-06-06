@@ -21,6 +21,9 @@ POST /alerts/<id>/delete
 GET  /settings                user settings
 POST /settings/password       change password
 POST /settings/token          regenerate API token
+GET  /settings/slack          Slack webhook configuration
+POST /settings/slack          save Slack webhook URL
+POST /settings/slack/test     send test notification
 GET  /admin/users             user list (admin)
 GET  /admin/audit             audit log (admin)
 
@@ -50,6 +53,8 @@ import threading
 from functools import wraps
 from io import BytesIO, StringIO
 from pathlib import Path
+
+import requests
 
 from flask import (
     Flask,
@@ -840,6 +845,63 @@ def regenerate_token():
     db.commit()
     flash(f"New API token generated: {token}", "success")
     return redirect(url_for("settings"))
+
+
+@app.route("/settings/slack", methods=["GET"])
+@login_required
+def slack_settings():
+    if g.current_user["role"] != "admin":
+        abort(403)
+    db  = get_db()
+    cfg = db.execute("SELECT * FROM slack_config WHERE id = 1").fetchone()
+    return render_template("slack_settings.html", config=cfg)
+
+
+@app.route("/settings/slack", methods=["POST"])
+@login_required
+def slack_settings_save():
+    if g.current_user["role"] != "admin":
+        abort(403)
+
+    slack_url = request.form.get("webhook_url", "").strip()
+    enabled   = 1 if request.form.get("enabled") else 0
+
+    if slack_url and not slack_url.startswith("https://hooks.slack.com/"):
+        abort(400)
+
+    db = get_db()
+    db.execute(
+        "UPDATE slack_config SET webhook_url = ?, enabled = ?, updated_at = CURRENT_TIMESTAMP "
+        "WHERE id = 1",
+        (slack_url, enabled),
+    )
+    db.commit()
+    _audit("slack.config_update", details={"enabled": bool(enabled)})
+    flash("Slack webhook configuration saved.", "success")
+    return redirect(url_for("slack_settings"))
+
+
+@app.route("/settings/slack/test", methods=["POST"])
+@login_required
+def slack_settings_test():
+    if g.current_user["role"] != "admin":
+        abort(403)
+
+    url = request.form.get("url", "").strip()
+    if not url:
+        return jsonify({"ok": False, "error": "No URL provided"}), 400
+
+    test_payload = {
+        "text": ":white_check_mark: Netpulse test notification — webhook is configured correctly.",
+        "username": "Netpulse",
+        "icon_emoji": ":satellite:",
+    }
+    try:
+        resp = requests.post(url, json=test_payload, timeout=5)
+        _audit("slack.test_notification")
+        return jsonify({"ok": resp.ok, "status_code": resp.status_code, "body": resp.text[:200]})
+    except requests.exceptions.RequestException as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 502
 
 
 # ---------------------------------------------------------------------------

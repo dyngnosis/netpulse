@@ -15,9 +15,12 @@ import urllib.request
 import urllib.error
 from datetime import datetime
 
+import requests
+
 DATABASE = os.environ.get("DATABASE_PATH", "/data/netpulse.db")
 
 _last_checked: dict[int, float] = {}
+_prev_status: dict[int, str] = {}
 _lock = threading.Lock()
 
 
@@ -177,6 +180,60 @@ def _fire_webhook(rule, host_id: int, event_type: str, conn) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Slack notifications
+# ---------------------------------------------------------------------------
+
+def send_slack_alert(conn, host: dict, event: str) -> None:
+    """Post a down/recovery alert to the configured Slack webhook.
+
+    Reads the webhook URL from slack_config; does nothing if no URL is set
+    or if Slack notifications are disabled.
+    """
+    try:
+        cfg = conn.execute(
+            "SELECT webhook_url, enabled FROM slack_config WHERE id = 1"
+        ).fetchone()
+    except Exception:
+        return
+
+    if not cfg or not cfg["enabled"] or not cfg["webhook_url"]:
+        return
+
+    webhook_url = cfg["webhook_url"]
+
+    if event == "down":
+        icon  = ":red_circle:"
+        title = f"Host down: {host['display_name']}"
+        color = "danger"
+    else:
+        icon  = ":large_green_circle:"
+        title = f"Host recovered: {host['display_name']}"
+        color = "good"
+
+    payload = {
+        "username": "Netpulse",
+        "icon_emoji": ":satellite:",
+        "attachments": [
+            {
+                "color": color,
+                "title": f"{icon} {title}",
+                "fields": [
+                    {"title": "Hostname", "value": host["hostname"], "short": True},
+                    {"title": "Event",    "value": event.capitalize(), "short": True},
+                    {"title": "Time",     "value": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC"), "short": False},
+                ],
+                "footer": "Netpulse Monitor",
+            }
+        ],
+    }
+
+    try:
+        requests.post(webhook_url, json=payload, timeout=5)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
 # Main loop
 # ---------------------------------------------------------------------------
 
@@ -210,6 +267,17 @@ def monitor_loop() -> None:
                     )
                     conn.commit()
                     _evaluate_alerts(conn, h["id"], result["status"])
+
+                    # Notify Slack on host status transitions.
+                    prev = _prev_status.get(h["id"])
+                    curr = result["status"]
+                    if prev is not None and prev != curr:
+                        if curr == "down":
+                            send_slack_alert(conn, h, "down")
+                        elif curr == "up" and prev == "down":
+                            send_slack_alert(conn, h, "recovered")
+                    _prev_status[h["id"]] = curr
+
             conn.close()
         except Exception:
             pass
