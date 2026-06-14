@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Import Hosts – Netpulse{% endblock %}
+{% block content %}
+
+<div class="d-flex align-items-center mb-4">
+  <a href="/hosts" class="btn btn-sm btn-outline-secondary me-3">
+    <i class="bi bi-arrow-left"></i>
+  </a>
+  <h4 class="mb-0"><i class="bi bi-upload"></i> Bulk Host Import</h4>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card shadow-sm">
+      <div class="card-header">Upload CSV File</div>
+      <div class="card-body">
+        <form method="post" action="/hosts/import" enctype="multipart/form-data">
+          <div class="mb-3">
+            <label class="form-label">CSV File <span class="text-danger">*</span></label>
+            <input type="file" name="csv_file" class="form-control" accept=".csv,text/csv" required>
+            <div class="form-text">
+              File must be UTF-8 encoded. Maximum recommended size: 5 MB / ~10,000 rows.
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-cloud-upload"></i> Import Hosts
+          </button>
+        </form>
+      </div>
+    </div>
+
+    {% if results %}
+    <div class="card shadow-sm mt-4">
+      <div class="card-header"><i class="bi bi-clipboard-check"></i> Import Results</div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between">
+          <span>Imported</span>
+          <span class="badge bg-success fs-6">{{ results.imported }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span>Skipped (duplicates)</span>
+          <span class="badge bg-secondary fs-6">{{ results.skipped }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span>Errors</span>
+          <span class="badge bg-{% if results.errors %}danger{% else %}secondary{% endif %} fs-6">
+            {{ results.errors | length }}
+          </span>
+        </li>
+      </ul>
+      {% if results.errors %}
+      <div class="card-body pt-0">
+        <p class="text-muted small mt-3 mb-1">Error details:</p>
+        <ul class="small text-danger mb-0">
+          {% for err in results.errors %}
+          <li>{{ err }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card shadow-sm">
+      <div class="card-header"><i class="bi bi-file-earmark-text"></i> CSV Format</div>
+      <div class="card-body">
+        <p class="small text-muted mb-2">
+          The first row must be a header row with the following column names
+          (order does not matter):
+        </p>
+        <table class="table table-sm table-bordered small">
+          <thead class="table-light">
+            <tr>
+              <th>Column</th>
+              <th>Required</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>label</code></td>
+              <td><span class="badge bg-danger">Yes</span></td>
+              <td>Display name, max 128 chars</td>
+            </tr>
+            <tr>
+              <td><code>address</code></td>
+              <td><span class="badge bg-danger">Yes</span></td>
+              <td>Hostname or IP address</td>
+            </tr>
+            <tr>
+              <td><code>check_type</code></td>
+              <td><span class="badge bg-secondary">No</span></td>
+              <td><code>http</code>, <code>tcp</code>, or <code>icmp</code> (default: http)</td>
+            </tr>
+            <tr>
+              <td><code>notes</code></td>
+              <td><span class="badge bg-secondary">No</span></td>
+              <td>Free-text description</td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="small text-muted mb-1">Example:</p>
+        <pre class="bg-light rounded p-2 small mb-0">label,address,check_type,notes
+Web Server,web01.example.com,http,Primary web node
+DB Server,10.0.1.5,tcp,MySQL primary
+Edge Router,192.168.1.1,icmp,Core router</pre>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mt-3">
+      <div class="card-header"><i class="bi bi-info-circle"></i> Notes</div>
+      <div class="card-body small text-muted">
+        <ul class="mb-0">
+          <li>Hosts with a <strong>label</strong> that already exists in your account are skipped.</li>
+          <li>Addresses are validated: only letters, digits, dots, colons, hyphens, and brackets are allowed.</li>
+          <li>All imported hosts are added with default check intervals (60 s) and timeout (10 s). Edit individual hosts to adjust these.</li>
+          <li>The import is transactional — if an error occurs mid-file the successfully processed rows are still committed.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
