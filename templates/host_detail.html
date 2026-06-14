@@ -201,6 +201,66 @@
   </div>
 </div>
 
+<!-- SLA performance card -->
+<div class="row g-4 mt-1">
+  <div class="col-12">
+    <div class="card shadow-sm">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-graph-up-arrow"></i> SLA Performance</span>
+        <button class="btn btn-xs btn-outline-primary" data-bs-toggle="modal"
+                data-bs-target="#slaConfigModal">Configure</button>
+      </div>
+      <div class="card-body">
+        <div id="slaLoading" class="text-muted small">Loading SLA data…</div>
+        <div id="slaData" style="display:none">
+          <div class="row text-center g-3">
+            <div class="col-4">
+              <div class="fs-5 fw-bold" id="slaTarget">—</div>
+              <div class="text-muted small">Target</div>
+            </div>
+            <div class="col-4">
+              <div class="fs-5 fw-bold" id="slaActual">—</div>
+              <div class="text-muted small">Actual (<span id="slaWindow">—</span>d)</div>
+            </div>
+            <div class="col-4">
+              <div class="fs-5 fw-bold" id="slaMeeting">—</div>
+              <div class="text-muted small">Status</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SLA config modal -->
+<div class="modal fade" id="slaConfigModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Configure SLA Target</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">Target Uptime %</label>
+          <input type="number" id="slaTargetInput" class="form-control"
+                 value="99.9" min="0" max="100" step="0.1">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Measurement Window (days)</label>
+          <input type="number" id="slaWindowInput" class="form-control"
+                 value="30" min="1" max="365">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="saveSlaBtn">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Add alert modal -->
 <div class="modal fade" id="addAlertModal" tabindex="-1">
   <div class="modal-dialog">
@@ -277,5 +337,34 @@ function runDns() {
     .then(d => showDiag(d.output || d.error || JSON.stringify(d, null, 2)))
     .catch(e => showDiag('Error: ' + e));
 }
+
+// SLA
+fetch(`/api/sla/report?host_id=${hostId}`)
+  .then(r => r.json())
+  .then(d => {
+    document.getElementById('slaLoading').style.display = 'none';
+    document.getElementById('slaData').style.display = 'block';
+    document.getElementById('slaTarget').textContent = d.target_pct + '%';
+    document.getElementById('slaActual').textContent = d.actual_pct + '%';
+    document.getElementById('slaWindow').textContent = d.window_days;
+    const meetEl = document.getElementById('slaMeeting');
+    meetEl.textContent = d.meeting_sla ? 'Meeting' : 'Breached';
+    meetEl.className = 'fs-5 fw-bold ' + (d.meeting_sla ? 'text-success' : 'text-danger');
+    document.getElementById('slaTargetInput').value = d.target_pct;
+    document.getElementById('slaWindowInput').value = d.window_days;
+  })
+  .catch(() => {
+    document.getElementById('slaLoading').textContent = 'SLA data unavailable.';
+  });
+
+document.getElementById('saveSlaBtn').addEventListener('click', () => {
+  const target = parseFloat(document.getElementById('slaTargetInput').value);
+  const win = parseInt(document.getElementById('slaWindowInput').value, 10);
+  fetch('/api/sla/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({host_id: hostId, target_pct: target, window_days: win}),
+  }).then(r => r.json()).then(() => location.reload());
+});
 </script>
 {% endblock %}

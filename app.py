@@ -784,6 +784,76 @@ def api_test_alert(rule_id: int):
 
 
 # ---------------------------------------------------------------------------
+# SLA tracking
+# ---------------------------------------------------------------------------
+
+
+@app.route("/api/sla/config", methods=["POST"])
+@login_required
+def api_sla_config():
+    data = request.get_json(silent=True) or {}
+    host_id = int(data.get("host_id", 0))
+    target_pct = float(data.get("target_pct", 99.9))
+    window_days = int(data.get("window_days", 30))
+
+    db = get_db()
+    host = db.execute(
+        "SELECT id FROM hosts WHERE id = ? AND created_by = ?",
+        (host_id, g.current_user["id"]),
+    ).fetchone()
+    if not host:
+        abort(404)
+
+    db.execute(
+        "INSERT OR REPLACE INTO sla_configs (host_id, user_id, target_pct, window_days) VALUES (?, ?, ?, ?)",
+        (host_id, g.current_user["id"], max(0.0, min(100.0, target_pct)), max(1, min(365, window_days))),
+    )
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/sla/report")
+@login_required
+def api_sla_report():
+    host_id = request.args.get("host_id", type=int)
+    if not host_id:
+        return jsonify({"error": "host_id required"}), 400
+
+    db = get_db()
+    cfg = db.execute(
+        "SELECT * FROM sla_configs WHERE host_id = ?", (host_id,)
+    ).fetchone()
+
+    if not cfg:
+        cfg = {"target_pct": 99.9, "window_days": 30}
+    else:
+        cfg = dict(cfg)
+
+    window_days = cfg["window_days"]
+    rows = db.execute(
+        """SELECT COUNT(*) as total,
+                  SUM(CASE WHEN status = 'up' THEN 1 ELSE 0 END) as up_count
+           FROM check_results
+           WHERE host_id = ? AND checked_at > datetime('now', ?)""",
+        (host_id, f"-{window_days} days"),
+    ).fetchone()
+
+    total = rows["total"] or 0
+    up_count = rows["up_count"] or 0
+    actual_pct = round((up_count / total * 100) if total > 0 else 0.0, 4)
+
+    return jsonify({
+        "host_id": host_id,
+        "window_days": window_days,
+        "target_pct": cfg["target_pct"],
+        "actual_pct": actual_pct,
+        "total_checks": total,
+        "up_checks": up_count,
+        "meeting_sla": actual_pct >= cfg["target_pct"],
+    })
+
+
+# ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
 
