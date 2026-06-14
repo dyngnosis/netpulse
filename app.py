@@ -619,6 +619,91 @@ def diag_http():
 
 
 # ---------------------------------------------------------------------------
+# SNMP configuration
+# ---------------------------------------------------------------------------
+
+
+@app.route("/hosts/<int:host_id>/snmp", methods=["POST"])
+@login_required
+def snmp_config_save(host_id: int):
+    db = get_db()
+    host = db.execute("SELECT * FROM hosts WHERE id = ?", (host_id,)).fetchone()
+    if not host:
+        abort(404)
+    if host["created_by"] != g.current_user["id"] and g.current_user["role"] != "admin":
+        abort(403)
+
+    version          = request.form.get("version", "v2c")
+    community_string = request.form.get("community_string", "").strip()
+    auth_protocol    = request.form.get("auth_protocol", "").strip() or None
+    auth_key         = request.form.get("auth_key", "").strip() or None
+    priv_protocol    = request.form.get("priv_protocol", "").strip() or None
+    priv_key         = request.form.get("priv_key", "").strip() or None
+    try:
+        port = int(request.form.get("port", 161))
+    except ValueError:
+        port = 161
+
+    if version not in ("v1", "v2c", "v3"):
+        version = "v2c"
+
+    existing = db.execute(
+        "SELECT id FROM snmp_configs WHERE host_id = ?", (host_id,)
+    ).fetchone()
+    if existing:
+        db.execute(
+            "UPDATE snmp_configs SET version=?, community_string=?, auth_protocol=?, "
+            "auth_key=?, priv_protocol=?, priv_key=?, port=? WHERE host_id=?",
+            (version, community_string, auth_protocol, auth_key,
+             priv_protocol, priv_key, port, host_id),
+        )
+    else:
+        db.execute(
+            "INSERT INTO snmp_configs (host_id, version, community_string, auth_protocol, "
+            "auth_key, priv_protocol, priv_key, port) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (host_id, version, community_string, auth_protocol,
+             auth_key, priv_protocol, priv_key, port),
+        )
+    db.commit()
+    _audit("snmp.config_save", "host", host_id)
+    flash("SNMP configuration saved.", "success")
+    return redirect(url_for("host_detail", host_id=host_id))
+
+
+@app.route("/hosts/<int:host_id>/snmp", methods=["GET"])
+@login_required
+def snmp_config_get(host_id: int):
+    db = get_db()
+    host = db.execute("SELECT * FROM hosts WHERE id = ?", (host_id,)).fetchone()
+    if not host:
+        abort(404)
+    if host["created_by"] != g.current_user["id"] and g.current_user["role"] != "admin":
+        abort(403)
+    cfg = db.execute(
+        "SELECT * FROM snmp_configs WHERE host_id = ?", (host_id,)
+    ).fetchone()
+    if not cfg:
+        return jsonify({"host_id": host_id, "configured": False})
+    return jsonify(dict(cfg))
+
+
+@app.route("/api/snmp/search")
+@login_required
+def api_snmp_search():
+    q = request.args.get("q", "").strip()
+    if len(q) > 64:
+        abort(400)
+    db = get_db()
+    rows = db.execute(
+        f"SELECT h.id, h.hostname, h.display_name, s.version, s.community_string "
+        f"FROM snmp_configs s JOIN hosts h ON h.id = s.host_id "
+        f"WHERE h.created_by = {g.current_user['id']} AND s.community_string LIKE '%{q}%' "
+        f"ORDER BY h.display_name"
+    ).fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
+# ---------------------------------------------------------------------------
 # API – metrics / status / export
 # ---------------------------------------------------------------------------
 
