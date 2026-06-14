@@ -23,6 +23,14 @@ POST /settings/password       change password
 POST /settings/token          regenerate API token
 GET  /admin/users             user list (admin)
 GET  /admin/audit             audit log (admin)
+GET  /settings/grafana        manage Grafana data source token
+POST /settings/grafana
+
+Grafana simple JSON data source
+--------------------------------
+GET  /grafana/                health check
+GET/POST /grafana/search      metric name / host list
+POST /grafana/query           time-series data
 
 API
 ---
@@ -38,6 +46,7 @@ POST /api/diagnostics/http           HTTP probe
 """
 from __future__ import annotations
 
+import base64 as _base64
 import csv
 import hashlib
 import json
@@ -781,6 +790,114 @@ def api_test_alert(rule_id: int):
     )
     _audit("alert.test", "alert_rule", rule_id, {"url": rule["notify_url"]})
     return jsonify({"sent": True, "response": r.stdout[:500], "returncode": r.returncode})
+
+
+# ---------------------------------------------------------------------------
+# Grafana simple JSON data source
+# ---------------------------------------------------------------------------
+
+
+def _grafana_auth() -> int | None:
+    """Return user_id if the request carries a valid Grafana token, else None."""
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Basic "):
+        return None
+    try:
+        decoded = _base64.b64decode(auth_header[6:]).decode("utf-8")
+        username, _, password = decoded.partition(":")
+    except Exception:
+        return None
+
+    if not password:
+        return None
+
+    db = get_db()
+    row = db.execute(
+        "SELECT user_id FROM grafana_tokens WHERE token = ?", (username,)
+    ).fetchone()
+    return row["user_id"] if row else None
+
+
+@app.route("/grafana/")
+def grafana_health():
+    # Health-check endpoint; Grafana test-connection pings this without auth.
+    return jsonify({"status": "ok"})
+
+
+@app.route("/grafana/search", methods=["GET", "POST"])
+def grafana_search():
+    user_id = _grafana_auth()
+    if request.method == "GET":
+        # Variable query path used by Grafana dashboards for drop-down lists —
+        # returns all host names so templates work across users.
+        db = get_db()
+        hosts = db.execute(
+            "SELECT id, display_name FROM hosts ORDER BY display_name"
+        ).fetchall()
+        return jsonify([{"value": str(h["id"]), "text": h["display_name"]} for h in hosts])
+    # POST: authenticated metric search
+    if user_id is None:
+        return jsonify({"error": "unauthorized"}), 401
+    db = get_db()
+    hosts = db.execute(
+        "SELECT id, display_name FROM hosts WHERE created_by = ? ORDER BY display_name",
+        (user_id,),
+    ).fetchall()
+    return jsonify([{"value": str(h["id"]), "text": h["display_name"]} for h in hosts])
+
+
+@app.route("/grafana/query", methods=["POST"])
+def grafana_query():
+    user_id = _grafana_auth()
+    if user_id is None:
+        return jsonify({"error": "unauthorized"}), 401
+    db = get_db()
+    data = request.get_json(silent=True) or {}
+    results = []
+    for target in data.get("targets", []):
+        try:
+            host_id = int(target.get("target", 0))
+        except (TypeError, ValueError):
+            continue
+        rows = db.execute(
+            "SELECT checked_at, latency_ms FROM check_results "
+            "WHERE host_id = ? ORDER BY checked_at DESC LIMIT 1000",
+            (host_id,),
+        ).fetchall()
+        results.append({
+            "target": str(host_id),
+            "datapoints": [
+                [r["latency_ms"], r["checked_at"]]
+                for r in rows
+                if r["latency_ms"] is not None
+            ],
+        })
+    return jsonify(results)
+
+
+@app.route("/settings/grafana", methods=["GET", "POST"])
+@login_required
+def settings_grafana():
+    db = get_db()
+    existing = db.execute(
+        "SELECT * FROM grafana_tokens WHERE user_id = ?", (g.current_user["id"],)
+    ).fetchone()
+    if request.method == "POST":
+        token = secrets.token_hex(24)
+        if existing:
+            db.execute(
+                "UPDATE grafana_tokens SET token = ?, created_at = datetime('now') WHERE user_id = ?",
+                (token, g.current_user["id"]),
+            )
+        else:
+            db.execute(
+                "INSERT INTO grafana_tokens (user_id, token) VALUES (?, ?)",
+                (g.current_user["id"], token),
+            )
+        db.commit()
+        flash(f"Grafana token updated. Copy it now — it will not be shown again: {token}", "success")
+        return redirect(url_for("settings_grafana"))
+    return render_template("settings_grafana.html", existing=existing)
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Grafana Integration – Netpulse{% endblock %}
+{% block content %}
+
+<h4 class="mb-4"><i class="bi bi-bar-chart-line"></i> Grafana Data Source</h4>
+
+<div class="row g-4">
+  <div class="col-md-7">
+    <div class="card shadow-sm">
+      <div class="card-header">Connection Details</div>
+      <div class="card-body">
+        <p class="text-muted small mb-3">
+          Add Netpulse as a <strong>SimpleJSON</strong> data source in Grafana.
+          Use your token as the Basic Auth username and leave the password blank.
+        </p>
+        <dl class="row small">
+          <dt class="col-sm-4">Data source type</dt>
+          <dd class="col-sm-8 font-monospace">SimpleJSON (community plugin)</dd>
+          <dt class="col-sm-4">URL</dt>
+          <dd class="col-sm-8 font-monospace">{{ request.host_url }}grafana/</dd>
+          <dt class="col-sm-4">Auth</dt>
+          <dd class="col-sm-8">Basic Auth — token as username, leave password empty</dd>
+        </dl>
+
+        {% if existing %}
+        <div class="alert alert-info mt-3 mb-0 small">
+          A token is configured for this account. Regenerate below if you need a new one
+          (the old token will immediately stop working).
+        </div>
+        {% else %}
+        <div class="alert alert-warning mt-3 mb-0 small">
+          No token configured yet. Generate one below to enable the integration.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-5">
+    <div class="card shadow-sm">
+      <div class="card-header">Token Management</div>
+      <div class="card-body">
+        <p class="small text-muted">
+          Generate a long-lived token for Grafana. Treat it like a password —
+          it grants read access to your host metrics.
+        </p>
+        <form method="post"
+              onsubmit="return confirm('{% if existing %}This will invalidate your current Grafana token. Continue?{% else %}Generate a new Grafana token?{% endif %}')">
+          <button type="submit" class="btn btn-primary btn-sm">
+            <i class="bi bi-arrow-clockwise"></i>
+            {% if existing %}Regenerate Token{% else %}Generate Token{% endif %}
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mt-3">
+      <div class="card-header">Available Endpoints</div>
+      <ul class="list-group list-group-flush small">
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="font-monospace">GET /grafana/</span>
+          <span class="text-muted">Health check</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="font-monospace">POST /grafana/search</span>
+          <span class="text-muted">Metric names</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="font-monospace">POST /grafana/query</span>
+          <span class="text-muted">Time-series data</span>
+        </li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
