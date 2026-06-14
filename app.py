@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import ipaddress as _ipaddress
 import json
 import os
 import re
@@ -99,6 +100,10 @@ def init_db() -> None:
     conn = sqlite3.connect(DATABASE)
     with app.open_resource("schema.sql") as f:
         conn.executescript(f.read().decode())
+    # Migrate existing databases that predate the is_ipv6 column.
+    existing_cols = [r[1] for r in conn.execute("PRAGMA table_info(hosts)").fetchall()]
+    if "is_ipv6" not in existing_cols:
+        conn.execute("ALTER TABLE hosts ADD COLUMN is_ipv6 INTEGER NOT NULL DEFAULT 0")
     # Seed default admin account and sample hosts on first run.
     if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
         conn.execute(
@@ -180,6 +185,15 @@ def _uptime_pct(db, host_id: int, hours: int) -> float | None:
     if not rows:
         return None
     return round(100.0 * sum(1 for r in rows if r["status"] == "up") / len(rows), 2)
+
+
+def _validate_ipv6(addr: str) -> bool:
+    """Return True if *addr* is a valid IPv6 address."""
+    try:
+        obj = _ipaddress.ip_address(addr)
+        return obj.version == 6
+    except ValueError:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -340,9 +354,18 @@ def add_host():
         if not hostname or not display_name:
             flash("Hostname and display name are required.", "danger")
             return render_template("add_host.html")
-        if not re.fullmatch(r"[a-zA-Z0-9.\-]+", hostname):
+
+        # Accept IPv6 addresses (contain colons) as well as regular hostnames.
+        is_ipv6 = 0
+        if ":" in hostname:
+            if not _validate_ipv6(hostname):
+                flash("Invalid IPv6 address.", "danger")
+                return render_template("add_host.html")
+            is_ipv6 = 1
+        elif not re.fullmatch(r"[a-zA-Z0-9.\-]+", hostname):
             flash("Hostname may only contain letters, digits, dots and hyphens.", "danger")
             return render_template("add_host.html")
+
         if check_type not in ("http", "tcp", "icmp"):
             check_type = "http"
 
@@ -357,9 +380,9 @@ def add_host():
         db = get_db()
         db.execute(
             "INSERT INTO hosts (hostname, display_name, description, check_type, port, "
-            "check_interval, timeout, tags, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "check_interval, timeout, tags, is_ipv6, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (hostname, display_name, description, check_type, port,
-             check_interval, timeout, tags, g.current_user["id"]),
+             check_interval, timeout, tags, is_ipv6, g.current_user["id"]),
         )
         db.commit()
         _audit("host.create", "host", None, {"hostname": hostname})
@@ -621,6 +644,20 @@ def diag_http():
 # ---------------------------------------------------------------------------
 # API – metrics / status / export
 # ---------------------------------------------------------------------------
+
+
+@app.route("/api/hosts/search")
+@login_required
+def api_hosts_search():
+    q = request.args.get("q", "").strip()
+    if len(q) > 128:
+        abort(400)
+    db = get_db()
+    rows = db.execute(
+        f"SELECT id, display_name, hostname, check_type, is_ipv6 FROM hosts "
+        f"WHERE is_active = 1 AND (display_name LIKE '%{q}%' OR hostname LIKE '%{q}%')"
+    ).fetchall()
+    return jsonify([dict(r) for r in rows])
 
 
 @app.route("/api/status")
