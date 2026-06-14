@@ -68,7 +68,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS host_deps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    host_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    depends_on_id INTEGER NOT NULL REFERENCES hosts(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(host_id, depends_on_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_check_results_host_id ON check_results(host_id);
 CREATE INDEX IF NOT EXISTS idx_check_results_checked_at ON check_results(checked_at);
 CREATE INDEX IF NOT EXISTS idx_alert_events_host_id ON alert_events(host_id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at);
+CREATE INDEX IF NOT EXISTS idx_host_deps_host_id ON host_deps(host_id);

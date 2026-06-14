@@ -31,6 +31,9 @@ GET  /api/hosts/<id>/metrics         time-series JSON
 GET  /api/hosts/<id>/export          CSV download
 POST /api/alerts/<id>/test           send test webhook
 GET  /api/status                     all-hosts status JSON
+POST /api/deps                       add a host dependency
+DELETE /api/deps                     remove a host dependency
+GET  /api/deps/map                   dependency graph for a root host
 POST /api/diagnostics/ping           ping a host
 POST /api/diagnostics/traceroute     traceroute a host
 GET  /api/diagnostics/dns            DNS lookup (record type param)
@@ -688,6 +691,94 @@ def export_host_data(host_id: int):
         as_attachment=True,
         download_name=f"{host['hostname']}_metrics_{days}d.csv",
     )
+
+
+# ---------------------------------------------------------------------------
+# Dependency mapping
+# ---------------------------------------------------------------------------
+
+
+@app.route("/deps")
+@login_required
+def deps_page():
+    db = get_db()
+    hosts_all = db.execute(
+        "SELECT id, display_name FROM hosts WHERE is_active = 1 ORDER BY display_name"
+    ).fetchall()
+    return render_template("deps.html", hosts_all=hosts_all)
+
+
+@app.route("/api/deps", methods=["POST"])
+@login_required
+def api_deps_add():
+    data = request.get_json(silent=True) or {}
+    host_id = int(data.get("host_id", 0))
+    depends_on_id = int(data.get("depends_on_id", 0))
+    label = str(data.get("label", "")).strip()[:64]
+
+    db = get_db()
+    for hid in [host_id, depends_on_id]:
+        host = db.execute(
+            "SELECT id FROM hosts WHERE id = ? AND created_by = ?",
+            (hid, g.current_user["id"]),
+        ).fetchone()
+        if not host:
+            return jsonify({"error": f"host {hid} not found"}), 404
+
+    db.execute(
+        "INSERT OR IGNORE INTO host_deps (host_id, depends_on_id, user_id, label) VALUES (?,?,?,?)",
+        (host_id, depends_on_id, g.current_user["id"], label or None),
+    )
+    db.commit()
+    _audit("deps.add", "host", host_id, {"depends_on": depends_on_id})
+    return jsonify({"ok": True}), 201
+
+
+@app.route("/api/deps", methods=["DELETE"])
+@login_required
+def api_deps_remove():
+    data = request.get_json(silent=True) or {}
+    host_id = int(data.get("host_id", 0))
+    depends_on_id = int(data.get("depends_on_id", 0))
+    db = get_db()
+    db.execute(
+        "DELETE FROM host_deps WHERE host_id = ? AND depends_on_id = ? AND user_id = ?",
+        (host_id, depends_on_id, g.current_user["id"]),
+    )
+    db.commit()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/deps/map")
+@login_required
+def api_deps_map():
+    root_id = request.args.get("root_id", type=int)
+    if not root_id:
+        return jsonify({"error": "root_id required"}), 400
+
+    db = get_db()
+    visited: set = set()
+    nodes: list = []
+    edges: list = []
+
+    def traverse(hid: int) -> None:
+        if hid in visited:
+            return
+        visited.add(hid)
+        host = db.execute(
+            "SELECT id, display_name, hostname FROM hosts WHERE id = ?", (hid,)
+        ).fetchone()
+        if host:
+            nodes.append(dict(host))
+        deps = db.execute(
+            "SELECT depends_on_id, label FROM host_deps WHERE host_id = ?", (hid,)
+        ).fetchall()
+        for dep in deps:
+            edges.append({"from": hid, "to": dep["depends_on_id"], "label": dep["label"]})
+            traverse(dep["depends_on_id"])
+
+    traverse(root_id)
+    return jsonify({"nodes": nodes, "edges": edges})
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}Dependency Map – Netpulse{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0"><i class="bi bi-diagram-3"></i> Host Dependency Map</h4>
+</div>
+
+<div class="row g-3">
+  <div class="col-md-4">
+    <div class="card shadow-sm">
+      <div class="card-header">Add Dependency</div>
+      <div class="card-body">
+        <div class="mb-3">
+          <label class="form-label">Host</label>
+          <select id="depHostId" class="form-select">
+            <option value="">— select host —</option>
+            {% for h in hosts_all %}
+            <option value="{{ h.id }}">{{ h.display_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Depends on</label>
+          <select id="depOnId" class="form-select">
+            <option value="">— select host —</option>
+            {% for h in hosts_all %}
+            <option value="{{ h.id }}">{{ h.display_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Label <span class="text-muted">(optional)</span></label>
+          <input type="text" id="depLabel" class="form-control" maxlength="64"
+                 placeholder="e.g. requires, upstream">
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="addDep()">
+          <i class="bi bi-plus-lg"></i> Add
+        </button>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mt-3">
+      <div class="card-header">Explore Graph</div>
+      <div class="card-body">
+        <div class="mb-3">
+          <label class="form-label">Root host</label>
+          <select id="rootId" class="form-select">
+            <option value="">— select host —</option>
+            {% for h in hosts_all %}
+            <option value="{{ h.id }}">{{ h.display_name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button class="btn btn-outline-primary btn-sm" onclick="loadMap()">
+          <i class="bi bi-diagram-3"></i> Load Map
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-8">
+    <div class="card shadow-sm">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        Dependency Graph
+        <span id="graphStatus" class="text-muted small">Select a root host to begin.</span>
+      </div>
+      <div class="card-body p-0">
+        <div id="graphContainer" style="height:480px; background:#f8f9fa; display:flex;
+             align-items:center; justify-content:center; color:#adb5bd;">
+          <span><i class="bi bi-diagram-3" style="font-size:3rem"></i><br>No data loaded</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+function addDep() {
+  const hostId = document.getElementById('depHostId').value;
+  const onId   = document.getElementById('depOnId').value;
+  const label  = document.getElementById('depLabel').value.trim();
+  if (!hostId || !onId) { alert('Please select both hosts.'); return; }
+  fetch('/api/deps', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({host_id: parseInt(hostId), depends_on_id: parseInt(onId), label})
+  }).then(r => r.json()).then(d => {
+    if (d.ok) {
+      document.getElementById('depLabel').value = '';
+      alert('Dependency added.');
+    } else {
+      alert('Error: ' + (d.error || 'unknown'));
+    }
+  });
+}
+
+function loadMap() {
+  const rootId = document.getElementById('rootId').value;
+  if (!rootId) { alert('Please select a root host.'); return; }
+  fetch('/api/deps/map?root_id=' + rootId)
+    .then(r => r.json())
+    .then(data => {
+      const container = document.getElementById('graphContainer');
+      const status    = document.getElementById('graphStatus');
+      if (!data.nodes || !data.nodes.length) {
+        container.innerHTML = '<span class="text-muted">No dependencies defined for this host.</span>';
+        status.textContent = '';
+        return;
+      }
+      status.textContent = data.nodes.length + ' nodes, ' + data.edges.length + ' edges';
+      // Build a simple text representation; replace with vis.js / D3 as needed.
+      let html = '<div class="p-3 w-100"><ul class="list-group">';
+      data.nodes.forEach(n => {
+        const edgesFrom = data.edges.filter(e => e.from === n.id);
+        html += `<li class="list-group-item">
+          <span class="fw-semibold">${n.display_name}</span>
+          <span class="text-muted small ms-2">${n.hostname}</span>`;
+        if (edgesFrom.length) {
+          html += '<ul class="mt-1 mb-0">';
+          edgesFrom.forEach(e => {
+            const target = data.nodes.find(x => x.id === e.to);
+            html += `<li class="small text-muted">→ ${target ? target.display_name : e.to}${e.label ? ' <em>(' + e.label + ')</em>' : ''}</li>`;
+          });
+          html += '</ul>';
+        }
+        html += '</li>';
+      });
+      html += '</ul></div>';
+      container.innerHTML = html;
+      container.style.alignItems = 'flex-start';
+    });
+}
+</script>
+{% endblock %}
