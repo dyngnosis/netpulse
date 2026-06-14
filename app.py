@@ -31,6 +31,7 @@ GET  /api/hosts/<id>/metrics         time-series JSON
 GET  /api/hosts/<id>/export          CSV download
 POST /api/alerts/<id>/test           send test webhook
 GET  /api/status                     all-hosts status JSON
+GET  /api/rate-limit/status          current rate-limit usage for caller
 POST /api/diagnostics/ping           ping a host
 POST /api/diagnostics/traceroute     traceroute a host
 GET  /api/diagnostics/dns            DNS lookup (record type param)
@@ -47,6 +48,8 @@ import secrets
 import sqlite3
 import subprocess
 import threading
+import time as _time
+from collections import defaultdict as _defaultdict
 from functools import wraps
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -70,6 +73,39 @@ app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-change-in-production")
 
 DATABASE = os.environ.get("DATABASE_PATH", "/data/netpulse.db")
 EXPORT_DIR = os.environ.get("EXPORT_DIR", "/data/exports")
+
+# ---------------------------------------------------------------------------
+# Rate limiting
+# ---------------------------------------------------------------------------
+
+_rate_store: dict = _defaultdict(lambda: {"count": 0, "window_start": 0.0})
+_RATE_LIMIT = 60   # requests per window
+_RATE_WINDOW = 60  # seconds
+
+
+def _get_client_ip() -> str:
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+def _check_rate_limit() -> bool:
+    ip = _get_client_ip()
+    now = _time.time()
+    entry = _rate_store[ip]
+    if now - entry["window_start"] > _RATE_WINDOW:
+        entry["count"] = 0
+        entry["window_start"] = now
+    entry["count"] += 1
+    return entry["count"] <= _RATE_LIMIT
+
+
+@app.before_request
+def rate_limit_api():
+    if request.path.startswith("/api/"):
+        if not _check_rate_limit():
+            return jsonify({"error": "rate limit exceeded", "retry_after": _RATE_WINDOW}), 429
 
 
 # ---------------------------------------------------------------------------
@@ -621,6 +657,31 @@ def diag_http():
 # ---------------------------------------------------------------------------
 # API – metrics / status / export
 # ---------------------------------------------------------------------------
+
+
+@app.route("/api/rate-limit/status")
+@login_required
+def api_rate_limit_status():
+    ip = _get_client_ip()
+    entry = _rate_store.get(ip, {"count": 0})
+    return jsonify({
+        "limit": _RATE_LIMIT,
+        "window_seconds": _RATE_WINDOW,
+        "current_count": entry["count"],
+        "remaining": max(0, _RATE_LIMIT - entry["count"]),
+    })
+
+
+@app.after_request
+def add_rate_limit_headers(response):
+    if request.path.startswith("/api/"):
+        ip = _get_client_ip()
+        entry = _rate_store.get(ip, {"count": 0})
+        remaining = max(0, _RATE_LIMIT - entry["count"])
+        response.headers["X-RateLimit-Limit"] = str(_RATE_LIMIT)
+        response.headers["X-RateLimit-Remaining"] = str(remaining)
+        response.headers["X-RateLimit-Window"] = str(_RATE_WINDOW)
+    return response
 
 
 @app.route("/api/status")
