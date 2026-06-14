@@ -4,9 +4,15 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h4 class="mb-0"><i class="bi bi-hdd-network"></i> Hosts</h4>
-  <a href="/hosts/add" class="btn btn-primary btn-sm">
-    <i class="bi bi-plus-lg"></i> Add Host
-  </a>
+  <div class="d-flex gap-2">
+    <div class="input-group input-group-sm" style="width:260px">
+      <span class="input-group-text"><i class="bi bi-search"></i></span>
+      <input type="text" id="hostSearch" class="form-control" placeholder="Search hosts…" autocomplete="off">
+    </div>
+    <a href="/hosts/add" class="btn btn-primary btn-sm">
+      <i class="bi bi-plus-lg"></i> Add Host
+    </a>
+  </div>
 </div>
 
 <div class="card shadow-sm">
@@ -37,7 +43,12 @@
               <span class="badge bg-secondary ms-1">paused</span>
             {% endif %}
           </td>
-          <td class="font-monospace small">{{ h.hostname }}</td>
+          <td class="font-monospace small">
+            {{ h.hostname }}
+            {% if h.is_ipv6 %}
+              <span class="badge bg-info text-dark ms-1" title="IPv6">v6</span>
+            {% endif %}
+          </td>
           <td><span class="badge bg-secondary">{{ h.check_type | upper }}</span></td>
           <td>{{ h.port }}</td>
           <td>{{ h.check_interval }}s</td>
@@ -84,4 +95,39 @@
     </table>
   </div>
 </div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const input = document.getElementById('hostSearch');
+  if (!input) return;
+  let timer;
+  input.addEventListener('input', function () {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      const q = input.value.trim();
+      if (!q) { location.reload(); return; }
+      fetch('/api/hosts/search?q=' + encodeURIComponent(q))
+        .then(r => r.json())
+        .then(data => {
+          const tbody = document.querySelector('table tbody');
+          tbody.innerHTML = '';
+          if (!data.length) {
+            tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">No hosts matched.</td></tr>';
+            return;
+          }
+          data.forEach(h => {
+            const v6badge = h.is_ipv6 ? ' <span class="badge bg-info text-dark ms-1" title="IPv6">v6</span>' : '';
+            tbody.innerHTML += `<tr>
+              <td><a href="/hosts/${h.id}" class="text-decoration-none fw-semibold">${h.display_name}</a></td>
+              <td class="font-monospace small">${h.hostname}${v6badge}</td>
+              <td><span class="badge bg-secondary">${h.check_type.toUpperCase()}</span></td>
+              <td colspan="7" class="text-muted small">—</td>
+            </tr>`;
+          });
+        });
+    }, 300);
+  });
+}());
+</script>
 {% endblock %}
