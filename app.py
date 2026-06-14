@@ -47,6 +47,8 @@ import secrets
 import sqlite3
 import subprocess
 import threading
+import urllib.error
+import urllib.request
 from functools import wraps
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -688,6 +690,85 @@ def export_host_data(host_id: int):
         as_attachment=True,
         download_name=f"{host['hostname']}_metrics_{days}d.csv",
     )
+
+
+# ---------------------------------------------------------------------------
+# Multi-location distributed checks
+# ---------------------------------------------------------------------------
+
+_LOCATION_URL_RE = re.compile(r'^https://[a-zA-Z0-9._-]+(:[0-9]+)?(/.*)?$')
+
+
+@app.route("/api/locations", methods=["GET"])
+@login_required
+def api_list_locations():
+    db = get_db()
+    locs = db.execute(
+        "SELECT * FROM check_locations WHERE user_id = ? ORDER BY name",
+        (g.current_user["id"],),
+    ).fetchall()
+    return jsonify([dict(r) for r in locs])
+
+
+@app.route("/api/locations", methods=["POST"])
+@login_required
+def api_add_location():
+    data = request.get_json(silent=True) or {}
+    name = str(data.get("name", "")).strip()
+    location_url = str(data.get("location_url", "")).strip().rstrip("/")
+    api_key = str(data.get("api_key", "")).strip() or None
+
+    if not name or not location_url:
+        return jsonify({"error": "name and location_url required"}), 400
+    if not _LOCATION_URL_RE.match(location_url):
+        return jsonify({"error": "location_url must be a valid https:// URL"}), 400
+
+    db = get_db()
+    db.execute(
+        "INSERT INTO check_locations (user_id, name, location_url, api_key) VALUES (?, ?, ?, ?)",
+        (g.current_user["id"], name, location_url, api_key),
+    )
+    db.commit()
+    return jsonify({"ok": True}), 201
+
+
+@app.route("/api/locations/probe", methods=["POST"])
+@login_required
+def api_location_probe():
+    data = request.get_json(silent=True) or {}
+    location_url = str(data.get("location_url", "")).strip()
+    host_id = data.get("host_id")
+
+    if not location_url or not _LOCATION_URL_RE.match(location_url):
+        return jsonify({"error": "invalid location_url"}), 400
+
+    db = get_db()
+    host = db.execute(
+        "SELECT id, hostname AS address, check_type FROM hosts WHERE id = ? AND created_by = ?",
+        (host_id, g.current_user["id"]),
+    ).fetchone()
+    if not host:
+        abort(404)
+
+    probe_url = f"{location_url}/probe"
+    payload = json.dumps({"address": host["address"], "check_type": host["check_type"]}).encode()
+    try:
+        req = urllib.request.Request(
+            probe_url,
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        resp = urllib.request.urlopen(req, timeout=10)
+        result = json.loads(resp.read())
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.route("/locations")
+@login_required
+def locations_page():
+    return render_template("locations.html")
 
 
 # ---------------------------------------------------------------------------
