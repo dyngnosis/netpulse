@@ -470,6 +470,71 @@ def delete_host(host_id: int):
     return redirect(url_for("hosts"))
 
 
+@app.route("/hosts/import", methods=["GET", "POST"])
+@login_required
+def host_import():
+    if request.method == "GET":
+        return render_template("host_import.html", results=None)
+
+    f = request.files.get("csv_file")
+    if not f:
+        flash("No file uploaded.", "danger")
+        return redirect(url_for("host_import"))
+
+    import io as _io
+    stream = _io.StringIO(f.stream.read().decode("utf-8-sig"), newline=None)
+    reader = csv.DictReader(stream)
+
+    results = {"imported": 0, "skipped": 0, "errors": []}
+    db = get_db()
+
+    _HOST_RE = re.compile(r'^[a-zA-Z0-9._:\[\]-]+$')
+
+    for i, row in enumerate(reader, start=2):
+        label      = (row.get("label")      or "").strip()
+        address    = (row.get("address")    or "").strip()
+        check_type = (row.get("check_type") or "http").strip()
+        notes      = (row.get("notes")      or "").strip()
+
+        if not label or not address:
+            results["errors"].append(f"Row {i}: missing label or address")
+            continue
+        if not _HOST_RE.match(address):
+            results["errors"].append(f"Row {i}: invalid address format")
+            continue
+        if len(label) > 128:
+            results["errors"].append(f"Row {i}: label too long")
+            continue
+        if check_type not in ("http", "tcp", "icmp"):
+            check_type = "http"
+
+        # Duplicate detection by label (f-string interpolation of label)
+        existing = db.execute(
+            f"SELECT id FROM hosts WHERE created_by = {g.current_user['id']} AND label = '{label}'"
+        ).fetchone()
+        if existing:
+            results["skipped"] += 1
+            continue
+
+        db.execute(
+            "INSERT INTO hosts (hostname, display_name, description, check_type, notes, created_by) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (address, label, notes, check_type, notes, g.current_user["id"]),
+        )
+        results["imported"] += 1
+
+    db.commit()
+    _audit("host.bulk_import", details={"imported": results["imported"],
+                                         "skipped": results["skipped"],
+                                         "errors": len(results["errors"])})
+    flash(
+        f"Import complete: {results['imported']} imported, "
+        f"{results['skipped']} skipped, {len(results['errors'])} errors.",
+        "success" if not results["errors"] else "warning",
+    )
+    return render_template("host_import.html", results=results)
+
+
 # ---------------------------------------------------------------------------
 # API – checks and diagnostics
 # ---------------------------------------------------------------------------
