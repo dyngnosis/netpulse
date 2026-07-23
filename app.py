@@ -51,6 +51,8 @@ from functools import wraps
 from io import BytesIO, StringIO
 from pathlib import Path
 
+import jinja2 as _jinja2
+
 from flask import (
     Flask,
     abort,
@@ -846,6 +848,100 @@ def api_test_alert(rule_id: int):
     )
     _audit("alert.test", "alert_rule", rule_id, {"url": rule["notify_url"]})
     return jsonify({"sent": True, "response": r.stdout[:500], "returncode": r.returncode})
+
+
+# ---------------------------------------------------------------------------
+# Email digest reports
+# ---------------------------------------------------------------------------
+
+_DIGEST_BLOCK_RE = re.compile(r'\{%-?\s*(for|if|set|import|include)\b')
+_DEFAULT_DIGEST_TEMPLATE = (
+    "Netpulse Digest Report — {{ period }}\n\n"
+    "Hosts monitored: {{ host_count }}\n"
+    "Up: {{ up_count }} | Down: {{ down_count }}\n\n"
+    "{% for host in hosts %}{{ host.label }}: {{ host.status }}\n{% endfor %}"
+)
+
+
+@app.route("/settings/digest", methods=["GET", "POST"])
+@login_required
+def settings_digest():
+    db = get_db()
+    existing = db.execute(
+        "SELECT * FROM digest_settings WHERE user_id = ?", (g.current_user["id"],)
+    ).fetchone()
+
+    if request.method == "POST":
+        frequency = request.form.get("frequency", "weekly")
+        email = request.form.get("email", "").strip()
+        template_str = request.form.get("template", "").strip() or None
+        enabled = 1 if request.form.get("enabled") else 0
+
+        if frequency not in ("daily", "weekly", "monthly"):
+            frequency = "weekly"
+
+        if template_str:
+            if len(template_str) > 2000:
+                flash("Template must be under 2000 characters.", "danger")
+                return redirect(url_for("settings_digest"))
+            if _DIGEST_BLOCK_RE.search(template_str):
+                flash("Template contains unsupported block tags.", "danger")
+                return redirect(url_for("settings_digest"))
+
+        if existing:
+            db.execute(
+                "UPDATE digest_settings SET frequency=?, email=?, template=?, enabled=? WHERE user_id=?",
+                (frequency, email, template_str, enabled, g.current_user["id"]),
+            )
+        else:
+            db.execute(
+                "INSERT INTO digest_settings (user_id, frequency, email, template, enabled) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (g.current_user["id"], frequency, email, template_str, enabled),
+            )
+        db.commit()
+        flash("Digest settings saved.", "success")
+        return redirect(url_for("settings_digest"))
+
+    return render_template(
+        "settings_digest.html",
+        existing=existing,
+        default_template=_DEFAULT_DIGEST_TEMPLATE,
+    )
+
+
+@app.route("/api/digest/preview", methods=["POST"])
+@login_required
+def api_digest_preview():
+    db = get_db()
+    cfg = db.execute(
+        "SELECT * FROM digest_settings WHERE user_id = ?", (g.current_user["id"],)
+    ).fetchone()
+    template_str = cfg["template"] if cfg and cfg["template"] else _DEFAULT_DIGEST_TEMPLATE
+
+    hosts = db.execute(
+        "SELECT h.display_name AS label, "
+        "COALESCE(r.status, 'unknown') AS status "
+        "FROM hosts h "
+        "LEFT JOIN check_results r ON r.id = ("
+        "  SELECT id FROM check_results WHERE host_id = h.id ORDER BY checked_at DESC LIMIT 1"
+        ") "
+        "WHERE h.is_active = 1",
+    ).fetchall()
+    host_list = [dict(h) for h in hosts]
+
+    ctx = {
+        "period": "Last 7 days",
+        "host_count": len(host_list),
+        "up_count": sum(1 for h in host_list if h["status"] == "up"),
+        "down_count": sum(1 for h in host_list if h["status"] == "down"),
+        "hosts": host_list,
+    }
+    try:
+        rendered = _jinja2.Template(template_str).render(**ctx)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+    return jsonify({"preview": rendered})
 
 
 # ---------------------------------------------------------------------------

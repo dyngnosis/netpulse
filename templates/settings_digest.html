@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Digest Settings – Netpulse{% endblock %}
+{% block content %}
+
+<div class="d-flex align-items-center mb-4">
+  <a href="/settings" class="btn btn-sm btn-outline-secondary me-3">
+    <i class="bi bi-arrow-left"></i>
+  </a>
+  <h4 class="mb-0"><i class="bi bi-envelope-paper"></i> Email Digest Reports</h4>
+</div>
+
+<div class="row g-4">
+  <div class="col-md-7">
+    <div class="card shadow-sm">
+      <div class="card-header">Digest Configuration</div>
+      <div class="card-body">
+        <form method="post" action="/settings/digest">
+          <div class="mb-3">
+            <label class="form-label">Delivery Email</label>
+            <input type="email" name="email" class="form-control"
+                   value="{{ existing.email if existing else '' }}"
+                   placeholder="you@example.com" required>
+          </div>
+          <div class="mb-3">
+            <label class="form-label">Frequency</label>
+            <select name="frequency" class="form-select">
+              {% set freq = existing.frequency if existing else 'weekly' %}
+              <option value="daily"   {% if freq == 'daily'   %}selected{% endif %}>Daily</option>
+              <option value="weekly"  {% if freq == 'weekly'  %}selected{% endif %}>Weekly</option>
+              <option value="monthly" {% if freq == 'monthly' %}selected{% endif %}>Monthly</option>
+            </select>
+          </div>
+          <div class="mb-3 form-check">
+            <input type="checkbox" name="enabled" class="form-check-input" id="enabledChk"
+                   {% if not existing or existing.enabled %}checked{% endif %}>
+            <label class="form-check-label" for="enabledChk">Enable digest emails</label>
+          </div>
+
+          <hr>
+
+          <div class="mb-3">
+            <label class="form-label">
+              Custom Template
+              <span class="text-muted small">(optional — leave blank for default)</span>
+            </label>
+            <textarea name="template" id="templateInput" class="form-control font-monospace"
+                      rows="10" maxlength="2000"
+                      placeholder="{{ default_template }}">{{ existing.template if existing and existing.template else '' }}</textarea>
+            <div class="form-text">
+              Available variables: <code>{{ '{{ period }}' }}</code>,
+              <code>{{ '{{ host_count }}' }}</code>,
+              <code>{{ '{{ up_count }}' }}</code>,
+              <code>{{ '{{ down_count }}' }}</code>,
+              <code>{{ '{{ hosts }}' }}</code> (list with <code>.label</code> and <code>.status</code>).
+              Block tags (<code>for</code>, <code>if</code>, etc.) are not supported in custom templates.
+            </div>
+          </div>
+
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary">Save Settings</button>
+            <button type="button" class="btn btn-outline-secondary" id="previewBtn">
+              <i class="bi bi-eye"></i> Preview
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-5">
+    <div class="card shadow-sm">
+      <div class="card-header"><i class="bi bi-eye"></i> Preview</div>
+      <div class="card-body">
+        <pre id="previewOutput" class="bg-light p-3 rounded small"
+             style="min-height:120px;white-space:pre-wrap">Click "Preview" to render the template with live host data.</pre>
+      </div>
+    </div>
+
+    {% if existing and existing.last_sent %}
+    <div class="card shadow-sm mt-3">
+      <div class="card-body small text-muted">
+        Last digest sent: {{ existing.last_sent }}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('previewBtn').addEventListener('click', () => {
+  const out = document.getElementById('previewOutput');
+  out.textContent = 'Rendering…';
+  fetch('/api/digest/preview', {method: 'POST'})
+    .then(r => r.json())
+    .then(d => {
+      if (d.error) {
+        out.textContent = 'Error: ' + d.error;
+      } else {
+        out.textContent = d.preview;
+      }
+    })
+    .catch(e => { out.textContent = 'Error: ' + e; });
+});
+</script>
+{% endblock %}
