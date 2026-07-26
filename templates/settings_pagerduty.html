@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}PagerDuty Integration – Netpulse{% endblock %}
+{% block content %}
+
+<div class="d-flex align-items-center mb-4">
+  <a href="/settings" class="btn btn-sm btn-outline-secondary me-3">
+    <i class="bi bi-arrow-left"></i>
+  </a>
+  <h4 class="mb-0"><i class="bi bi-bell-fill text-danger"></i> PagerDuty Integration</h4>
+</div>
+
+<div class="row justify-content-center">
+  <div class="col-lg-6">
+
+    {% if existing %}
+    <div class="alert alert-success d-flex align-items-center mb-4">
+      <i class="bi bi-check-circle-fill me-2"></i>
+      <div>
+        PagerDuty is <strong>connected</strong>
+        {% if existing.service_name %}for <strong>{{ existing.service_name }}</strong>{% endif %}.
+        <button class="btn btn-sm btn-outline-success ms-3" id="testBtn" onclick="testPd()">
+          <i class="bi bi-play"></i> Send test event
+        </button>
+      </div>
+    </div>
+    {% else %}
+    <div class="alert alert-secondary mb-4">
+      <i class="bi bi-info-circle me-1"></i>
+      Connect your PagerDuty service to receive alerts when monitored hosts go down.
+    </div>
+    {% endif %}
+
+    <div class="card shadow-sm">
+      <div class="card-header">
+        {% if existing %}Update{% else %}Configure{% endif %} PagerDuty
+      </div>
+      <div class="card-body">
+        <form method="post" action="/settings/pagerduty">
+          <input type="hidden" name="next" value="{{ request.args.get('next', '') or url_for('alerts') }}">
+
+          <div class="mb-3">
+            <label class="form-label">
+              Events API v2 Routing Key <span class="text-danger">*</span>
+            </label>
+            <input type="text" name="routing_key" class="form-control font-monospace"
+                   maxlength="32" pattern="[a-f0-9]{32}"
+                   placeholder="e.g. a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
+                   value="{{ existing.routing_key if existing else '' }}" required>
+            <div class="form-text">
+              Find this in PagerDuty under <strong>Services → Integrations → Events API v2</strong>.
+              Must be 32 lowercase hex characters.
+            </div>
+          </div>
+
+          <div class="mb-4">
+            <label class="form-label">Service Name <span class="text-muted small">(optional)</span></label>
+            <input type="text" name="service_name" class="form-control"
+                   placeholder="e.g. Production Monitors"
+                   value="{{ existing.service_name if existing else '' }}">
+            <div class="form-text">
+              A label to identify which PagerDuty service receives these events.
+            </div>
+          </div>
+
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary">
+              <i class="bi bi-check-lg"></i>
+              {% if existing %}Update{% else %}Connect{% endif %} PagerDuty
+            </button>
+            <a href="/settings" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card shadow-sm mt-4">
+      <div class="card-header"><i class="bi bi-info-circle"></i> How it works</div>
+      <div class="card-body small text-muted">
+        <p>
+          When Netpulse detects a host failure it will fire a <strong>trigger</strong> event
+          to the PagerDuty Events API v2 endpoint using your routing key. PagerDuty will then
+          create an incident and notify your on-call team according to your escalation policy.
+        </p>
+        <p class="mb-0">
+          Resolution events are sent automatically when the host recovers, allowing PagerDuty
+          to auto-resolve the incident.
+        </p>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+async function testPd() {
+  const btn = document.getElementById('testBtn');
+  btn.disabled = true;
+  btn.textContent = 'Sending…';
+  try {
+    const resp = await fetch('/api/pagerduty/test', {method: 'POST'});
+    const data = await resp.json();
+    if (data.sent) {
+      btn.textContent = 'Sent!';
+      btn.className = 'btn btn-sm btn-success ms-3';
+    } else {
+      btn.textContent = data.error || 'Failed';
+      btn.className = 'btn btn-sm btn-danger ms-3';
+      btn.disabled = false;
+    }
+  } catch (e) {
+    btn.textContent = 'Error';
+    btn.className = 'btn btn-sm btn-danger ms-3';
+    btn.disabled = false;
+  }
+}
+</script>
+{% endblock %}

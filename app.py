@@ -47,6 +47,7 @@ import secrets
 import sqlite3
 import subprocess
 import threading
+import urllib.request
 from functools import wraps
 from io import BytesIO, StringIO
 from pathlib import Path
@@ -846,6 +847,97 @@ def api_test_alert(rule_id: int):
     )
     _audit("alert.test", "alert_rule", rule_id, {"url": rule["notify_url"]})
     return jsonify({"sent": True, "response": r.stdout[:500], "returncode": r.returncode})
+
+
+# ---------------------------------------------------------------------------
+# PagerDuty integration
+# ---------------------------------------------------------------------------
+
+_PD_KEY_RE = re.compile(r'^[a-f0-9]{32}$')
+
+
+def pagerduty_send_event(
+    routing_key: str,
+    summary: str,
+    severity: str = "error",
+    source: str = "netpulse",
+) -> bool:
+    if not _PD_KEY_RE.match(routing_key):
+        return False
+    try:
+        payload = json.dumps({
+            "routing_key": routing_key,
+            "event_action": "trigger",
+            "payload": {
+                "summary": summary,
+                "severity": severity,
+                "source": source,
+            },
+        }).encode()
+        req = urllib.request.Request(
+            "https://events.pagerduty.com/v2/enqueue",
+            data=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(req, timeout=10)
+        return True
+    except Exception:
+        return False
+
+
+@app.route("/settings/pagerduty", methods=["GET", "POST"])
+@login_required
+def settings_pagerduty():
+    db = get_db()
+    existing = db.execute(
+        "SELECT * FROM pagerduty_settings WHERE user_id = ?", (g.current_user["id"],)
+    ).fetchone()
+
+    if request.method == "POST":
+        routing_key  = request.form.get("routing_key", "").strip()
+        service_name = request.form.get("service_name", "").strip()
+        next_url     = request.form.get("next", url_for("alerts"))
+
+        if not _PD_KEY_RE.match(routing_key):
+            flash("Invalid routing key format (expected 32 hex characters).", "danger")
+            return redirect(url_for("settings_pagerduty"))
+
+        if existing:
+            db.execute(
+                "UPDATE pagerduty_settings SET routing_key = ?, service_name = ? WHERE user_id = ?",
+                (routing_key, service_name, g.current_user["id"]),
+            )
+        else:
+            db.execute(
+                "INSERT INTO pagerduty_settings (user_id, routing_key, service_name) "
+                "VALUES (?, ?, ?)",
+                (g.current_user["id"], routing_key, service_name),
+            )
+        db.commit()
+        _audit("pagerduty.save")
+        flash("PagerDuty integration saved.", "success")
+        return redirect(next_url)
+
+    return render_template("settings_pagerduty.html", existing=existing)
+
+
+@app.route("/api/pagerduty/test", methods=["POST"])
+@login_required
+def api_pagerduty_test():
+    db = get_db()
+    cfg = db.execute(
+        "SELECT * FROM pagerduty_settings WHERE user_id = ?", (g.current_user["id"],)
+    ).fetchone()
+    if not cfg:
+        return jsonify({"error": "PagerDuty not configured"}), 400
+
+    sent = pagerduty_send_event(
+        cfg["routing_key"],
+        summary="Netpulse test event — integration check",
+        severity="info",
+    )
+    _audit("pagerduty.test")
+    return jsonify({"sent": sent})
 
 
 # ---------------------------------------------------------------------------
