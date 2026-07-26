@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Check Locations – Netpulse{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0"><i class="bi bi-geo-alt"></i> Check Locations</h4>
+  <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#addLocationModal">
+    <i class="bi bi-plus-lg"></i> Add Location
+  </button>
+</div>
+
+<p class="text-muted small">
+  Remote check locations allow you to trigger host checks from distributed vantage points.
+  Each location runs a lightweight probe agent that Netpulse contacts to perform checks
+  from that region or network.
+</p>
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0" id="locationsTable">
+      <thead class="table-light">
+        <tr>
+          <th>Name</th>
+          <th>URL</th>
+          <th>Status</th>
+          <th>Last Seen</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="locationsBody">
+        <tr><td colspan="5" class="text-center text-muted py-4">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add location modal -->
+<div class="modal fade" id="addLocationModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Add Check Location</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">Location Name</label>
+          <input type="text" id="locName" class="form-control" placeholder="US East, EU West, …">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Agent URL</label>
+          <input type="text" id="locUrl" class="form-control"
+                 placeholder="https://probe-agent.example.com">
+          <div class="form-text">Base URL of the probe agent (must use HTTPS).</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">API Key <span class="text-muted">(optional)</span></label>
+          <input type="password" id="locApiKey" class="form-control"
+                 placeholder="Bearer token for agent authentication">
+        </div>
+        <div id="addLocError" class="alert alert-danger d-none"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="saveLocBtn">Add Location</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+function loadLocations() {
+  fetch('/api/locations')
+    .then(r => r.json())
+    .then(rows => {
+      const tbody = document.getElementById('locationsBody');
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">No locations configured yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td class="fw-semibold">${r.name}</td>
+          <td class="font-monospace small text-muted">${r.location_url}</td>
+          <td>${r.is_active
+            ? '<span class="badge bg-success">Active</span>'
+            : '<span class="badge bg-secondary">Inactive</span>'}</td>
+          <td class="small text-muted">${r.last_seen || '—'}</td>
+          <td></td>
+        </tr>
+      `).join('');
+    });
+}
+
+loadLocations();
+
+document.getElementById('saveLocBtn').addEventListener('click', () => {
+  const name = document.getElementById('locName').value.trim();
+  const url  = document.getElementById('locUrl').value.trim();
+  const key  = document.getElementById('locApiKey').value.trim();
+  const errEl = document.getElementById('addLocError');
+  errEl.classList.add('d-none');
+
+  fetch('/api/locations', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name, location_url: url, api_key: key || null}),
+  })
+  .then(r => r.json().then(d => ({ok: r.ok, body: d})))
+  .then(({ok, body}) => {
+    if (!ok) {
+      errEl.textContent = body.error || 'Failed to add location.';
+      errEl.classList.remove('d-none');
+      return;
+    }
+    bootstrap.Modal.getInstance(document.getElementById('addLocationModal')).hide();
+    loadLocations();
+  });
+});
+</script>
+{% endblock %}
