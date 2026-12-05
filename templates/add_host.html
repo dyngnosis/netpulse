@@ -71,6 +71,13 @@
                    {% if host.is_active %}checked{% endif %}>
             <label class="form-check-label" for="isActive">Active (monitoring enabled)</label>
           </div>
+          <div class="form-check mt-2">
+            <input class="form-check-input" type="checkbox" name="is_public" id="isPublic"
+                   {% if host.is_public %}checked{% endif %}>
+            <label class="form-check-label" for="isPublic">
+              Show on public status page
+            </label>
+          </div>
           {% endif %}
           <div class="d-flex gap-2 mt-4">
             <button type="submit" class="btn btn-primary">
