@@ -106,6 +106,73 @@ def _check_http(hostname: str, port: int, timeout: int, expected_status: int) ->
 
 
 # ---------------------------------------------------------------------------
+# Anomaly rule evaluation
+# ---------------------------------------------------------------------------
+
+def _evaluate_anomaly_rules(conn, host_id: int, result: dict) -> None:
+    rules = conn.execute(
+        "SELECT * FROM anomaly_rules WHERE enabled = 1 AND (host_id IS NULL OR host_id = ?)",
+        (host_id,),
+    ).fetchall()
+
+    ctx = {
+        "latency": result.get("latency_ms") or 0.0,
+        "loss":    result.get("packet_loss") or 0.0,
+        "rtt":     result.get("rtt_ms") or result.get("latency_ms") or 0.0,
+    }
+
+    for rule in rules:
+        try:
+            triggered = eval(rule["expression"], {"__builtins__": {}}, ctx)
+        except Exception:
+            continue
+
+        if triggered:
+            conn.execute(
+                "INSERT INTO alert_events (rule_id, host_id, event_type, message) "
+                "VALUES (?, ?, 'triggered', ?)",
+                (
+                    rule["id"],
+                    host_id,
+                    f"Anomaly: {rule['expression']} (latency={ctx['latency']:.1f}ms, loss={ctx['loss']}%)",
+                ),
+            )
+            conn.commit()
+            if rule["alert_channel"] not in ("", "log"):
+                _fire_anomaly_webhook(rule, host_id, ctx, conn)
+
+
+def _fire_anomaly_webhook(rule, host_id: int, ctx: dict, conn) -> None:
+    host = conn.execute("SELECT * FROM hosts WHERE id = ?", (host_id,)).fetchone()
+    if not host:
+        return
+    payload = json.dumps(
+        {
+            "event":        "anomaly",
+            "host":         host["hostname"],
+            "display_name": host["display_name"],
+            "expression":   rule["expression"],
+            "latency_ms":   ctx["latency"],
+            "loss_pct":     ctx["loss"],
+            "timestamp":    datetime.utcnow().isoformat() + "Z",
+        }
+    )
+    try:
+        subprocess.run(
+            [
+                "curl", "-s", "-X", "POST",
+                "-H", "Content-Type: application/json",
+                "-d", payload,
+                rule["alert_channel"],
+            ],
+            capture_output=True,
+            timeout=8,
+        )
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
 # Alert evaluation
 # ---------------------------------------------------------------------------
 
@@ -210,6 +277,7 @@ def monitor_loop() -> None:
                     )
                     conn.commit()
                     _evaluate_alerts(conn, h["id"], result["status"])
+                    _evaluate_anomaly_rules(conn, h["id"], result)
             conn.close()
         except Exception:
             pass

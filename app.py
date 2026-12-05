@@ -849,6 +849,93 @@ def api_test_alert(rule_id: int):
 
 
 # ---------------------------------------------------------------------------
+# Anomaly detection rules
+# ---------------------------------------------------------------------------
+
+_EXPR_RE = re.compile(r'^[\w\s><=!.()+\-*/]+$')
+
+
+@app.route("/anomaly-rules")
+@login_required
+def anomaly_rules():
+    db = get_db()
+    rules = db.execute(
+        """
+        SELECT ar.*, h.display_name AS host_name
+        FROM anomaly_rules ar
+        LEFT JOIN hosts h ON ar.host_id = h.id
+        ORDER BY ar.created_at DESC
+        """
+    ).fetchall()
+    hosts_all = db.execute(
+        "SELECT id, display_name FROM hosts WHERE is_active = 1 ORDER BY display_name"
+    ).fetchall()
+    return render_template("anomaly_rules.html", rules=rules, hosts_all=hosts_all)
+
+
+@app.route("/anomaly-rule", methods=["POST"])
+@login_required
+def create_anomaly_rule():
+    expr         = request.form.get("expression", "").strip()
+    channel      = request.form.get("alert_channel", "log").strip()
+    host_id_raw  = request.form.get("host_id", "").strip()
+
+    if not expr:
+        flash("Expression is required.", "danger")
+        return redirect(url_for("anomaly_rules"))
+
+    if not _EXPR_RE.match(expr):
+        flash("Expression contains invalid characters.", "danger")
+        return redirect(url_for("anomaly_rules"))
+
+    host_id = int(host_id_raw) if host_id_raw.isdigit() else None
+
+    db = get_db()
+    db.execute(
+        "INSERT INTO anomaly_rules (host_id, expression, alert_channel, enabled, created_by) "
+        "VALUES (?, ?, ?, 1, ?)",
+        (host_id, expr, channel, g.current_user["id"]),
+    )
+    db.commit()
+    _audit("anomaly_rule.create", "anomaly_rule", None, {"expression": expr})
+    flash("Anomaly rule created.", "success")
+    return redirect(url_for("anomaly_rules"))
+
+
+@app.route("/anomaly-rule/<int:rule_id>", methods=["DELETE", "POST"])
+@login_required
+def delete_anomaly_rule(rule_id: int):
+    db = get_db()
+    rule = db.execute("SELECT id FROM anomaly_rules WHERE id = ?", (rule_id,)).fetchone()
+    if not rule:
+        abort(404)
+    db.execute("DELETE FROM anomaly_rules WHERE id = ?", (rule_id,))
+    db.commit()
+    _audit("anomaly_rule.delete", "anomaly_rule", rule_id)
+    if request.method == "DELETE":
+        return jsonify({"deleted": True})
+    flash("Rule deleted.", "success")
+    return redirect(url_for("anomaly_rules"))
+
+
+@app.route("/anomaly-rule/<int:rule_id>/toggle", methods=["PATCH", "POST"])
+@login_required
+def toggle_anomaly_rule(rule_id: int):
+    db   = get_db()
+    rule = db.execute("SELECT * FROM anomaly_rules WHERE id = ?", (rule_id,)).fetchone()
+    if not rule:
+        abort(404)
+    new_state = 0 if rule["enabled"] else 1
+    db.execute("UPDATE anomaly_rules SET enabled = ? WHERE id = ?", (new_state, rule_id))
+    db.commit()
+    _audit("anomaly_rule.toggle", "anomaly_rule", rule_id, {"enabled": new_state})
+    if request.method == "PATCH":
+        return jsonify({"enabled": bool(new_state)})
+    flash(f"Rule {'enabled' if new_state else 'disabled'}.", "success")
+    return redirect(url_for("anomaly_rules"))
+
+
+# ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
 
