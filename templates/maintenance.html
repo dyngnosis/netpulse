@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Maintenance Windows – Netpulse{% endblock %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <h4 class="mb-0"><i class="bi bi-calendar-check"></i> Maintenance Windows</h4>
+  <a href="/maintenance/add" class="btn btn-sm btn-primary">
+    <i class="bi bi-plus-lg"></i> Schedule Window
+  </a>
+</div>
+
+{% if windows %}
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Label</th>
+          <th>Start</th>
+          <th>End</th>
+          <th>Suppress Alerts</th>
+          <th>Created</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for w in windows %}
+        <tr>
+          <td>
+            <a href="/maintenance/{{ w.id }}" class="fw-semibold text-decoration-none">
+              {{ w.label }}
+            </a>
+          </td>
+          <td class="small font-monospace">{{ w.start_time }}</td>
+          <td class="small font-monospace">{{ w.end_time }}</td>
+          <td>
+            {% if w.suppress_alerts %}
+              <span class="badge bg-warning text-dark">Yes</span>
+            {% else %}
+              <span class="badge bg-secondary">No</span>
+            {% endif %}
+          </td>
+          <td class="small text-muted">{{ w.created_at }}</td>
+          <td class="text-end">
+            <a href="/maintenance/{{ w.id }}" class="btn btn-xs btn-outline-secondary me-1">
+              <i class="bi bi-eye"></i>
+            </a>
+            <form method="post" action="/maintenance/{{ w.id }}/delete" class="d-inline"
+                  onsubmit="return confirm('Delete this maintenance window?')">
+              <button class="btn btn-xs btn-outline-danger">
+                <i class="bi bi-trash"></i>
+              </button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="card shadow-sm">
+  <div class="card-body text-center text-muted py-5">
+    <i class="bi bi-calendar-x fs-1 d-block mb-3 opacity-25"></i>
+    No maintenance windows scheduled.
+    <div class="mt-2">
+      <a href="/maintenance/add" class="btn btn-sm btn-outline-primary">Schedule one now</a>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

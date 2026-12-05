@@ -849,6 +849,81 @@ def api_test_alert(rule_id: int):
 
 
 # ---------------------------------------------------------------------------
+# Maintenance windows
+# ---------------------------------------------------------------------------
+
+
+@app.route("/maintenance")
+@login_required
+def maintenance_list():
+    db = get_db()
+    windows = db.execute(
+        "SELECT * FROM maintenance_windows WHERE user_id = ? ORDER BY start_time DESC",
+        (g.current_user["id"],),
+    ).fetchall()
+    hosts_all = db.execute(
+        "SELECT id, display_name FROM hosts WHERE is_active = 1 ORDER BY display_name"
+    ).fetchall()
+    return render_template("maintenance.html", windows=windows, hosts_all=hosts_all)
+
+
+@app.route("/maintenance/add", methods=["GET", "POST"])
+@login_required
+def maintenance_add():
+    db = get_db()
+    hosts_all = db.execute(
+        "SELECT id, display_name FROM hosts WHERE is_active = 1 ORDER BY display_name"
+    ).fetchall()
+
+    if request.method == "POST":
+        label          = request.form.get("label", "").strip()
+        start_time     = request.form.get("start_time", "").strip()
+        end_time       = request.form.get("end_time", "").strip()
+        suppress       = 1 if request.form.get("suppress_alerts") else 0
+        selected_hosts = request.form.getlist("host_ids")
+
+        if not label or not start_time or not end_time:
+            flash("Label, start time, and end time are required.", "danger")
+            return render_template("maintenance_add.html", hosts_all=hosts_all)
+
+        host_ids_json = json.dumps([int(h) for h in selected_hosts if h.isdigit()])
+        db.execute(
+            "INSERT INTO maintenance_windows (user_id, label, host_ids, start_time, end_time, suppress_alerts) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (g.current_user["id"], label, host_ids_json, start_time, end_time, suppress),
+        )
+        db.commit()
+        _audit("maintenance.create", details={"label": label})
+        flash(f"Maintenance window '{label}' scheduled.", "success")
+        return redirect(url_for("maintenance_list"))
+
+    return render_template("maintenance_add.html", hosts_all=hosts_all)
+
+
+@app.route("/maintenance/<int:win_id>")
+@login_required
+def maintenance_detail(win_id: int):
+    db = get_db()
+    window = db.execute(
+        "SELECT * FROM maintenance_windows WHERE id = ?", (win_id,)
+    ).fetchone()
+    if not window:
+        abort(404)
+    return render_template("maintenance_detail.html", window=window)
+
+
+@app.route("/maintenance/<int:win_id>/delete", methods=["POST"])
+@login_required
+def maintenance_delete(win_id: int):
+    db = get_db()
+    db.execute("DELETE FROM maintenance_windows WHERE id = ?", (win_id,))
+    db.commit()
+    _audit("maintenance.delete", details={"id": win_id})
+    flash("Maintenance window deleted.", "success")
+    return redirect(url_for("maintenance_list"))
+
+
+# ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
 

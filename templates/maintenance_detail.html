@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}{{ window.label }} – Maintenance – Netpulse{% endblock %}
+{% block content %}
+
+<div class="d-flex align-items-center mb-4">
+  <a href="/maintenance" class="btn btn-sm btn-outline-secondary me-3">
+    <i class="bi bi-arrow-left"></i>
+  </a>
+  <h4 class="mb-0"><i class="bi bi-calendar-event"></i> {{ window.label }}</h4>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card shadow-sm">
+      <div class="card-header">Window Details</div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Label</span>
+          <strong>{{ window.label }}</strong>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Start</span>
+          <span class="font-monospace small">{{ window.start_time }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">End</span>
+          <span class="font-monospace small">{{ window.end_time }}</span>
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Suppress Alerts</span>
+          {% if window.suppress_alerts %}
+            <span class="badge bg-warning text-dark">Yes</span>
+          {% else %}
+            <span class="badge bg-secondary">No</span>
+          {% endif %}
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Created</span>
+          <span class="small text-muted">{{ window.created_at }}</span>
+        </li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="card shadow-sm">
+      <div class="card-header">Affected Hosts</div>
+      <div class="card-body">
+        {% set host_ids = window.host_ids | tojson %}
+        {% if window.host_ids and window.host_ids != '[]' %}
+          <p class="text-muted small">Host IDs: <code>{{ window.host_ids }}</code></p>
+        {% else %}
+          <p class="text-muted small mb-0">Applies to all monitored hosts.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card shadow-sm mt-3">
+      <div class="card-header text-danger">Danger Zone</div>
+      <div class="card-body">
+        <form method="post" action="/maintenance/{{ window.id }}/delete"
+              onsubmit="return confirm('Permanently delete this maintenance window?')">
+          <button type="submit" class="btn btn-sm btn-danger">
+            <i class="bi bi-trash"></i> Delete Window
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
