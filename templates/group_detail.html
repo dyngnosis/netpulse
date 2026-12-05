@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block title %}{{ group.name }} – Groups – Netpulse{% endblock %}
+{% block content %}
+
+<nav aria-label="breadcrumb" class="mb-3">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/groups">Groups</a></li>
+    <li class="breadcrumb-item active">{{ group.name }}</li>
+  </ol>
+</nav>
+
+<div class="d-flex justify-content-between align-items-start mb-3">
+  <div>
+    <h4 class="mb-0"><i class="bi bi-collection"></i> {{ group.name }}</h4>
+    {% if group.description %}
+    <p class="text-muted mb-0">{{ group.description }}</p>
+    {% endif %}
+  </div>
+  <a href="/hosts/add" class="btn btn-sm btn-outline-primary">
+    <i class="bi bi-plus-lg"></i> Add Host
+  </a>
+</div>
+
+<!-- Aggregate stats -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card text-center border-0 bg-secondary bg-opacity-10">
+      <div class="card-body py-3">
+        <div class="fs-2 fw-bold">{{ counts.total }}</div>
+        <div class="text-muted small">Total Hosts</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center border-0 bg-success bg-opacity-10">
+      <div class="card-body py-3">
+        <div class="fs-2 fw-bold text-success">{{ counts.up }}</div>
+        <div class="text-muted small">Up</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center border-0 bg-danger bg-opacity-10">
+      <div class="card-body py-3">
+        <div class="fs-2 fw-bold text-danger">{{ counts.down }}</div>
+        <div class="text-muted small">Down</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card text-center border-0 bg-light">
+      <div class="card-body py-3">
+        <div class="fs-2 fw-bold">
+          {% if avg_uptime is not none %}{{ avg_uptime }}%{% else %}—{% endif %}
+        </div>
+        <div class="text-muted small">Avg Uptime (24h)</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="card text-center border-0 bg-light">
+      <div class="card-body py-3">
+        <div class="fs-4 fw-bold">
+          {% if avg_latency is not none %}{{ avg_latency }} ms{% else %}—{% endif %}
+        </div>
+        <div class="text-muted small">Avg Latency</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Host list -->
+<div class="card shadow-sm">
+  <div class="card-header"><i class="bi bi-hdd-network"></i> Hosts in this group</div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Display Name</th>
+          <th>Hostname</th>
+          <th>Type</th>
+          <th>Status</th>
+          <th>Latency</th>
+          <th>Last Check</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for h in hosts %}
+        <tr>
+          <td>
+            <a href="/hosts/{{ h.id }}" class="fw-semibold text-decoration-none">
+              {{ h.display_name }}
+            </a>
+          </td>
+          <td class="font-monospace small">{{ h.hostname }}</td>
+          <td><span class="badge bg-secondary">{{ h.check_type | upper }}</span></td>
+          <td>
+            {% if h.last_status == 'up' %}
+              <span class="badge bg-success">UP</span>
+            {% elif h.last_status == 'down' %}
+              <span class="badge bg-danger">DOWN</span>
+            {% else %}
+              <span class="badge bg-secondary">—</span>
+            {% endif %}
+          </td>
+          <td>{% if h.last_latency %}{{ "%.0f"|format(h.last_latency) }} ms{% else %}—{% endif %}</td>
+          <td class="text-muted small">{{ h.last_check or '—' }}</td>
+          <td>
+            <a href="/hosts/{{ h.id }}" class="btn btn-sm btn-outline-secondary">
+              <i class="bi bi-arrow-right"></i>
+            </a>
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="7" class="text-center text-muted py-5">
+            No active hosts in this group. Assign hosts from each host's detail page.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% endblock %}
