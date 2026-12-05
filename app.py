@@ -44,7 +44,9 @@ import json
 import os
 import re
 import secrets
+import socket
 import sqlite3
+import ssl as _ssl
 import subprocess
 import threading
 from functools import wraps
@@ -681,6 +683,91 @@ def diag_http():
 
     _audit("diag.http", "host", host_id)
     return jsonify({"url": url, "metrics": metrics, "returncode": r.returncode})
+
+
+# ---------------------------------------------------------------------------
+# SSL/TLS certificate monitoring
+# ---------------------------------------------------------------------------
+
+
+@app.route("/api/ssl/check", methods=["POST"])
+@login_required
+def api_ssl_check():
+    data = request.get_json(silent=True) or {}
+    hostname = str(data.get("hostname", "")).strip()
+    port = data.get("port", 443)
+
+    if not hostname:
+        return jsonify({"error": "hostname required"}), 400
+    if not re.match(r'^[a-zA-Z0-9._-]+$', hostname):
+        return jsonify({"error": "invalid hostname"}), 400
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        return jsonify({"error": "invalid port"}), 400
+    if not (1 <= port <= 65535):
+        return jsonify({"error": "invalid port"}), 400
+
+    try:
+        ctx = _ssl.create_default_context()
+        conn = ctx.wrap_socket(
+            socket.create_connection((hostname, port), timeout=5),
+            server_hostname=hostname,
+        )
+        cert = conn.getpeercert()
+        conn.close()
+        not_after = cert.get("notAfter", "")
+        from datetime import datetime
+        expire_dt = datetime.strptime(not_after, "%b %d %H:%M:%S %Y %Z") if not_after else None
+        days_left = (expire_dt - datetime.utcnow()).days if expire_dt else None
+        subject = dict(x[0] for x in cert.get("subject", []))
+        issuer  = dict(x[0] for x in cert.get("issuer", []))
+        return jsonify({
+            "hostname":       hostname,
+            "port":           port,
+            "subject":        subject,
+            "issuer":         issuer,
+            "not_after":      not_after,
+            "days_remaining": days_left,
+        })
+    except Exception as e:
+        return jsonify({"error": str(e)}), 502
+
+
+@app.route("/api/ssl/track", methods=["POST"])
+@login_required
+def api_ssl_track():
+    data = request.get_json(silent=True) or {}
+    hostname      = str(data.get("hostname", "")).strip()
+    port          = int(data.get("port", 443))
+    not_after     = str(data.get("not_after", "")).strip() or None
+    days_remaining = data.get("days_remaining")
+    subject       = json.dumps(data.get("subject", {}))
+    issuer        = json.dumps(data.get("issuer", {}))
+
+    if not hostname:
+        return jsonify({"error": "hostname required"}), 400
+
+    db = get_db()
+    db.execute(
+        "INSERT INTO ssl_checks (user_id, hostname, port, subject, issuer, not_after, days_remaining) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (g.current_user["id"], hostname, port, subject, issuer, not_after, days_remaining),
+    )
+    db.commit()
+    _audit("ssl.track", details={"hostname": hostname, "days_remaining": days_remaining})
+    return jsonify({"tracked": True, "hostname": hostname})
+
+
+@app.route("/ssl")
+@login_required
+def ssl_dashboard():
+    db = get_db()
+    checks = db.execute(
+        "SELECT * FROM ssl_checks WHERE user_id = ? ORDER BY checked_at DESC LIMIT 200",
+        (g.current_user["id"],),
+    ).fetchall()
+    return render_template("ssl_dashboard.html", checks=checks)
 
 
 # ---------------------------------------------------------------------------
