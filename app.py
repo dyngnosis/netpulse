@@ -401,6 +401,12 @@ def host_detail(host_id: int):
         "SELECT id, display_name FROM hosts WHERE is_active = 1 ORDER BY display_name"
     ).fetchall()
 
+    ann_rows = db.execute(
+        "SELECT id, text, start_time, color FROM annotations WHERE host_id = ? ORDER BY start_time",
+        (host_id,),
+    ).fetchall()
+    annotations_json = json.dumps([dict(a) for a in ann_rows])
+
     return render_template(
         "host_detail.html",
         host=host,
@@ -410,6 +416,7 @@ def host_detail(host_id: int):
         alerts=alerts,
         events=events,
         hosts_all=hosts_all,
+        annotations_json=annotations_json,
     )
 
 
@@ -947,6 +954,41 @@ def admin_delete_user(uid: int):
     _audit("user.delete", "user", uid)
     flash("User deleted.", "success")
     return redirect(url_for("admin_users"))
+
+
+@app.route("/api/hosts/<int:host_id>/annotations", methods=["GET", "POST"])
+@login_required
+def host_annotations(host_id: int):
+    db = get_db()
+    if not db.execute("SELECT id FROM hosts WHERE id = ?", (host_id,)).fetchone():
+        return jsonify({"error": "Not found"}), 404
+    if request.method == "POST":
+        data = request.get_json() or {}
+        text       = data.get("text", "").strip()
+        start_time = data.get("start_time", "").strip()
+        color      = data.get("color", "#ff6384")
+        if not text or not start_time:
+            return jsonify({"error": "text and start_time required"}), 400
+        db.execute(
+            "INSERT INTO annotations (host_id, user_id, text, start_time, color) VALUES (?,?,?,?,?)",
+            (host_id, g.current_user["id"], text, start_time, color),
+        )
+        db.commit()
+        return jsonify({"ok": True})
+    rows = db.execute(
+        "SELECT id, text, start_time, color FROM annotations WHERE host_id = ? ORDER BY start_time",
+        (host_id,),
+    ).fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.route("/api/hosts/<int:host_id>/annotations/<int:ann_id>", methods=["DELETE"])
+@login_required
+def delete_annotation(host_id: int, ann_id: int):
+    db = get_db()
+    db.execute("DELETE FROM annotations WHERE id = ? AND host_id = ?", (ann_id, host_id))
+    db.commit()
+    return jsonify({"ok": True})
 
 
 # ---------------------------------------------------------------------------
