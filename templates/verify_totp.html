@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Two-Factor Authentication – Netpulse{% endblock %}
+{% block content %}
+<div class="row justify-content-center mt-5">
+  <div class="col-sm-8 col-md-5 col-lg-4">
+    <div class="card shadow-sm">
+      <div class="card-body p-4">
+        <h4 class="card-title text-center mb-1">
+          <i class="bi bi-shield-check text-primary"></i> Two-Factor Auth
+        </h4>
+        <p class="text-center text-muted small mb-4">
+          Enter the 6-digit code from your authenticator app.
+        </p>
+
+        <form method="post" action="/verify-totp">
+          <input type="hidden" name="next" value="{{ next }}">
+          <div class="mb-3">
+            <label class="form-label">Authentication code</label>
+            <input type="text" name="code" class="form-control font-monospace text-center fs-4"
+                   inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+                   placeholder="000000" autocomplete="one-time-code" autofocus required>
+          </div>
+          <button type="submit" class="btn btn-primary w-100">
+            <i class="bi bi-arrow-right-circle"></i> Verify
+          </button>
+        </form>
+
+        <hr class="my-3">
+        <p class="text-center mb-0">
+          <a href="/login" class="text-muted small">
+            <i class="bi bi-arrow-left"></i> Back to login
+          </a>
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -9,6 +9,7 @@
           <i class="bi bi-activity text-success"></i> Netpulse
         </h4>
         <form method="post" action="/login">
+          <input type="hidden" name="next" value="{{ next }}">
           <div class="mb-3">
             <label class="form-label">Username</label>
             <input type="text" name="username" class="form-control" autofocus required>
