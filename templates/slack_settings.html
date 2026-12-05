@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Slack Notifications – Netpulse{% endblock %}
+{% block content %}
+
+<h4 class="mb-4"><i class="bi bi-slack"></i> Slack Notifications</h4>
+
+<div class="row g-4">
+  <div class="col-md-7">
+    <div class="card shadow-sm">
+      <div class="card-header">Webhook Configuration</div>
+      <div class="card-body">
+        <p class="text-muted small mb-3">
+          Create an <a href="https://api.slack.com/messaging/webhooks" target="_blank" rel="noopener">
+          incoming webhook</a> in your Slack workspace and paste the URL below.
+          Netpulse will post an alert to your channel whenever a monitored host goes down or recovers.
+        </p>
+        <form method="post" action="/settings/slack">
+          <div class="mb-3">
+            <label class="form-label" for="webhookUrl">Webhook URL</label>
+            <input type="url" class="form-control font-monospace" id="webhookUrl"
+                   name="webhook_url"
+                   placeholder="https://hooks.slack.com/services/T…/B…/…"
+                   value="{{ config.webhook_url if config else '' }}">
+            <div class="form-text">Must start with <code>https://hooks.slack.com/</code></div>
+          </div>
+          <div class="mb-3 form-check">
+            <input type="checkbox" class="form-check-input" id="enabledCheck"
+                   name="enabled" value="1"
+                   {% if not config or config.enabled %}checked{% endif %}>
+            <label class="form-check-label" for="enabledCheck">
+              Enable Slack notifications
+            </label>
+          </div>
+          <button type="submit" class="btn btn-primary">
+            <i class="bi bi-save"></i> Save Configuration
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-5">
+    <div class="card shadow-sm">
+      <div class="card-header">Test Notification</div>
+      <div class="card-body">
+        <p class="text-muted small mb-3">
+          Send a test message to verify your webhook is reachable before saving.
+          Enter the URL you want to test below.
+        </p>
+        <div class="mb-3">
+          <label class="form-label" for="testUrl">Webhook URL to test</label>
+          <input type="url" class="form-control font-monospace" id="testUrl"
+                 placeholder="https://hooks.slack.com/services/…"
+                 value="{{ config.webhook_url if config else '' }}">
+        </div>
+        <button class="btn btn-outline-secondary" type="button" id="testBtn">
+          <i class="bi bi-send"></i> Send Test Notification
+        </button>
+        <div id="testResult" class="mt-3"></div>
+      </div>
+    </div>
+
+    {% if config and config.updated_at %}
+    <div class="card shadow-sm mt-4">
+      <div class="card-header">Status</div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Notifications</span>
+          {% if config.enabled %}
+            <span class="badge bg-success">Enabled</span>
+          {% else %}
+            <span class="badge bg-secondary">Disabled</span>
+          {% endif %}
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Webhook configured</span>
+          {% if config.webhook_url %}
+            <span class="badge bg-success"><i class="bi bi-check-lg"></i> Yes</span>
+          {% else %}
+            <span class="badge bg-warning text-dark">Not set</span>
+          {% endif %}
+        </li>
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Last updated</span>
+          <span class="small">{{ config.updated_at }}</span>
+        </li>
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('testBtn').addEventListener('click', function () {
+  const url    = document.getElementById('testUrl').value.trim();
+  const result = document.getElementById('testResult');
+
+  if (!url) {
+    result.innerHTML = '<div class="alert alert-warning py-2 mb-0">Please enter a webhook URL to test.</div>';
+    return;
+  }
+
+  this.disabled = true;
+  this.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Sending…';
+  result.innerHTML = '';
+
+  const body = new URLSearchParams();
+  body.append('url', url);
+
+  fetch('/settings/slack/test', {method: 'POST', body: body})
+    .then(r => r.json())
+    .then(data => {
+      if (data.ok) {
+        result.innerHTML = '<div class="alert alert-success py-2 mb-0">' +
+          '<i class="bi bi-check-circle"></i> Test notification delivered (HTTP ' + data.status_code + ').</div>';
+      } else {
+        result.innerHTML = '<div class="alert alert-danger py-2 mb-0">' +
+          '<i class="bi bi-x-circle"></i> Delivery failed: ' +
+          (data.error || 'HTTP ' + data.status_code) + '</div>';
+      }
+    })
+    .catch(() => {
+      result.innerHTML = '<div class="alert alert-danger py-2 mb-0">Request error — check server logs.</div>';
+    })
+    .finally(() => {
+      this.disabled = false;
+      this.innerHTML = '<i class="bi bi-send"></i> Send Test Notification';
+    });
+});
+</script>
+{% endblock %}
