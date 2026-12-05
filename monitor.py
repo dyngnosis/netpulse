@@ -15,6 +15,8 @@ import urllib.request
 import urllib.error
 from datetime import datetime
 
+import jinja2
+
 DATABASE = os.environ.get("DATABASE_PATH", "/data/netpulse.db")
 
 _last_checked: dict[int, float] = {}
@@ -146,21 +148,42 @@ def _evaluate_alerts(conn, host_id: int, current_status: str) -> None:
                 _fire_webhook(rule, host_id, "resolved", conn)
 
 
+def _render_webhook_payload(template_str: str, ctx: dict) -> str:
+    tmpl = jinja2.Template(template_str)
+    return tmpl.render(**ctx)
+
+
 def _fire_webhook(rule, host_id: int, event_type: str, conn) -> None:
     if rule["notify_type"] != "webhook" or not rule["notify_url"]:
         return
     host = conn.execute("SELECT * FROM hosts WHERE id = ?", (host_id,)).fetchone()
     if not host:
         return
-    payload = json.dumps(
-        {
-            "event": event_type,
-            "host": host["hostname"],
+
+    ctx = {
+        "host":       host["hostname"],
+        "status":     event_type,
+        "latency":    0,
+        "timestamp":  datetime.utcnow().isoformat() + "Z",
+        "alert_type": rule["rule_type"],
+        "display_name": host["display_name"],
+    }
+
+    if rule["webhook_template"]:
+        try:
+            payload = _render_webhook_payload(rule["webhook_template"], ctx)
+        except Exception:
+            payload = json.dumps({"event": event_type, "host": ctx["host"],
+                                  "timestamp": ctx["timestamp"]})
+    else:
+        payload = json.dumps({
+            "event":        event_type,
+            "host":         host["hostname"],
             "display_name": host["display_name"],
-            "rule_type": rule["rule_type"],
-            "timestamp": datetime.utcnow().isoformat() + "Z",
-        }
-    )
+            "rule_type":    rule["rule_type"],
+            "timestamp":    ctx["timestamp"],
+        })
+
     try:
         subprocess.run(
             [

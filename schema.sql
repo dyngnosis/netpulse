@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS alert_rules (
     threshold INTEGER DEFAULT 3,
     notify_type TEXT NOT NULL DEFAULT 'log',
     notify_url TEXT DEFAULT '',
+    webhook_template TEXT DEFAULT NULL,
     is_active INTEGER DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

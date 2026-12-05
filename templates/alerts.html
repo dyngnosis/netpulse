@@ -123,6 +123,17 @@
             <input type="url" name="notify_url" class="form-control"
                    placeholder="https://hooks.example.com/notify">
           </div>
+          <div class="mb-3" id="templateField" style="display:none">
+            <label class="form-label">Payload Template (optional)</label>
+            <textarea name="webhook_template" class="form-control font-monospace" rows="5"
+                      placeholder='{"event":"{{alert_type}}","host":"{{host}}","status":"{{status}}","ts":"{{timestamp}}"}'></textarea>
+            <div class="form-text">
+              Variables: <code>{{host}}</code>, <code>{{status}}</code>,
+              <code>{{latency}}</code>, <code>{{timestamp}}</code>,
+              <code>{{alert_type}}</code>.
+              Leave blank to use the default payload.
+            </div>
+          </div>
         </div>
         <div class="modal-footer">
           <button class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -145,5 +156,13 @@ document.querySelectorAll('.test-webhook').forEach(btn => {
       .catch(() => { btn.textContent = 'err'; });
   });
 });
+
+const notifyUrlInput = document.querySelector('[name="notify_url"]');
+const templateField  = document.getElementById('templateField');
+if (notifyUrlInput && templateField) {
+  notifyUrlInput.addEventListener('input', () => {
+    templateField.style.display = notifyUrlInput.value.trim() ? '' : 'none';
+  });
+}
 </script>
 {% endblock %}
