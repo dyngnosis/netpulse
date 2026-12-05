@@ -23,6 +23,7 @@ POST /settings/password       change password
 POST /settings/token          regenerate API token
 GET  /admin/users             user list (admin)
 GET  /admin/audit             audit log (admin)
+GET  /metrics                 Prometheus metrics
 
 API
 ---
@@ -753,6 +754,51 @@ def export_host_data(host_id: int):
         as_attachment=True,
         download_name=f"{host['hostname']}_metrics_{days}d.csv",
     )
+
+
+# ---------------------------------------------------------------------------
+# Prometheus metrics
+# ---------------------------------------------------------------------------
+
+
+@app.route("/metrics")
+def prometheus_metrics():
+    # Prometheus scraper needs unauthenticated access
+    db = get_db()
+    lines = []
+    lines.append("# HELP netpulse_host_up Host availability (1=up, 0=down)")
+    lines.append("# TYPE netpulse_host_up gauge")
+
+    hosts = db.execute(
+        "SELECT h.id, h.display_name AS label, h.hostname AS address, h.check_type FROM hosts h"
+    ).fetchall()
+    for host in hosts:
+        last = db.execute(
+            "SELECT status, latency_ms AS response_ms FROM check_results "
+            "WHERE host_id = ? ORDER BY checked_at DESC LIMIT 1",
+            (host["id"],),
+        ).fetchone()
+        up_val = 1 if last and last["status"] == "up" else 0
+        label_str = (
+            f'host="{host["label"]}",address="{host["address"]}",'
+            f'type="{host["check_type"]}"'
+        )
+        lines.append(f'netpulse_host_up{{{label_str}}} {up_val}')
+
+    lines.append("")
+    lines.append("# HELP netpulse_response_ms Last response time in milliseconds")
+    lines.append("# TYPE netpulse_response_ms gauge")
+    for host in hosts:
+        last = db.execute(
+            "SELECT latency_ms AS response_ms FROM check_results "
+            "WHERE host_id = ? ORDER BY checked_at DESC LIMIT 1",
+            (host["id"],),
+        ).fetchone()
+        if last and last["response_ms"] is not None:
+            label_str = f'host="{host["label"]}",address="{host["address"]}"'
+            lines.append(f'netpulse_response_ms{{{label_str}}} {last["response_ms"]}')
+
+    return "\n".join(lines) + "\n", 200, {"Content-Type": "text/plain; version=0.0.4"}
 
 
 # ---------------------------------------------------------------------------

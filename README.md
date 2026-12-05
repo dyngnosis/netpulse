@@ -9,6 +9,7 @@ Self-hosted network uptime and latency monitor. Add hosts, watch live status, ge
 - **Historical data** — per-host check history, 24h/7d uptime percentages, CSV export
 - **Alert rules** — fire on consecutive failures or latency thresholds; deliver via webhook
 - **Diagnostics panel** — ping, traceroute, DNS lookup (A/AAAA/MX/TXT/CNAME/NS), and HTTP probe on demand
+- **Prometheus metrics** — scrape host availability and response times at `/metrics`
 - **User management** — session + API token auth, admin/viewer roles
 - **Audit log** — every state-changing action is recorded
 
@@ -34,6 +35,20 @@ POST /api/diagnostics/traceroute           {"host_id": 1}
 GET  /api/diagnostics/dns?host_id=1&type=A DNS record lookup
 POST /api/diagnostics/http                 {"host_id": 1}
 POST /api/alerts/<id>/test                 send test webhook
+GET  /metrics                              Prometheus text format (no auth)
+```
+
+### Prometheus integration
+
+Point your scraper at `/metrics`. The endpoint returns `netpulse_host_up` (gauge, 1=up/0=down) and `netpulse_response_ms` (last response time in ms) for every monitored host, labelled with `host`, `address`, and `type`.
+
+Example `prometheus.yml` scrape config:
+
+```yaml
+scrape_configs:
+  - job_name: netpulse
+    static_configs:
+      - targets: ['netpulse:8080']
 ```
 
 ## Environment variables
